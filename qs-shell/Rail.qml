@@ -6184,7 +6184,7 @@ Item {
       spacing: rail.bodyLeading
       readonly property StreamReveal reveal: StreamReveal {
         full: String(entry.text || ""); live: entry.liveText === true; arrivedAt: Number(entry.arrivedAt || 0)
-        hold: rail.thinkTyping > 0
+        hold: rail.thinkTyping > 0; markdown: true
         property bool counted: false
         function track() { if (counted !== revealing) { rail.proseTyping += revealing ? 1 : -1; counted = revealing } }
         onRevealingChanged: track()

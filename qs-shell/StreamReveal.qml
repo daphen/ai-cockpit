@@ -34,9 +34,32 @@ QtObject {
     } else shown = full.length
     paint()
   }
-  function paint() { text = shown < full.length ? full.slice(0, shown) : full }
+  // Prose with unbalanced markers would flash raw `**`/`` ` `` until the closer typed in.
+  property bool markdown: false
+  // Whole words appear at once, so the text re-lays out per word rather than per frame;
+  // a live tail that stops mid-stream (e.g. before a tool call) shows once deltas pause.
+  property bool settled: false
+  property Timer settle: Timer { interval: 150; onTriggered: { root.settled = true; root.paint() } }
+  function paint() {
+    if (shown >= full.length && !live) { text = full; return }
+    var cut = Math.min(shown, full.length)
+    if (cut < full.length || !settled) {
+      var space = full.slice(Math.max(0, cut - 24), cut + 1).search(/\s\S*$/)
+      if (space >= 0) cut = Math.max(0, cut - 24) + space
+    }
+    var t = full.slice(0, cut)
+    text = markdown ? balance(t) : t
+  }
+  function balance(t) {
+    if ((t.match(/```/g) || []).length % 2) return t
+    var prose = t.replace(/```[\s\S]*?```/g, "")
+    var tick = (prose.match(/`/g) || []).length % 2
+    var bold = (prose.replace(/`[^`]*(`|$)/g, "").match(/\*\*/g) || []).length % 2
+    t = t.replace(/\[([^\]]*)\]\([^)]*$/, "$1").replace(/\[([^\]]*)$/, "$1")
+    return t + (tick ? "`" : "") + (bold ? "**" : "")
+  }
   onShownChanged: paint()
-  onFullChanged: sync()
+  onFullChanged: { settled = false; if (live) settle.restart(); sync() }
   onLiveChanged: sync()
   onHoldChanged: sync()
   Component.onCompleted: {
