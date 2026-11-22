@@ -1876,6 +1876,8 @@ Item {
         var sk = qt.match(/^\/(?:skill:)?([\w-]+)\b/)
         if (sk && joined.indexOf('<skill name="' + sk[1] + '"') >= 0) continue
         if (qe.delivery === "handled") continue          // extension command: pi records nothing
+        // A tailed transcript that starts after the send has already recorded it, out of view.
+        if (m.data.trimmedFrom !== undefined && Date.parse((m.data.entries[0] || {}).timestamp || "") > qe.at) continue
         var insertAt = feeds[esid].length
         if (qe.beforeMid) {
           for (var bi = 0; bi < feeds[esid].length; bi++)
