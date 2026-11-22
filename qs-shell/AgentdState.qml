@@ -1497,6 +1497,7 @@ Item {
     }
     if (t === "agent_end" || t === "error" || (t === "turn_end" && !isInterrupting(sid))) root._clearPending(sid)
     if (t === "agent_end") { _clearToolPreview(sid); _curTool.delete(sid); curToolGen++ }
+    if (t === "agent_end" && ((_transients[sid] || {}).compact || {}).tool === "info") _clearTransient(sid, "compact")
     // The whole turn is over (completed or aborted) → the next queued message goes out.
     if (t === "agent_end") root._flushQueue(sid)
     // A daemon bounce (undeliverable prompt, lineage refusal) was invisible — the send
@@ -1699,7 +1700,10 @@ Item {
       // Only FAILURE gets a transient. The success marker already arrives as a
       // `compaction` event in the transcript and renders as its own card at the
       // boundary; a tail transient duplicated it 60s and read as a stray message.
-      if (m.errorMessage)
+      // policy-reset compacts without the summary when the run settles, so this refusal recovers.
+      if (/request was blocked|Usage Policy/i.test(String(m.errorMessage || "")))
+        _setTransient(sid, "compact", "info", "· the provider refused the summary; the context is compacted without one when this run ends", 300000)
+      else if (m.errorMessage)
         _setTransient(sid, "compact", "error",
                       "✗ compaction failed — " + _clip(String(m.errorMessage)), 60000)
     } else if (t === "extension_error") {
