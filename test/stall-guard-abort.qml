@@ -24,12 +24,19 @@ ShellRoot {
           {type:"message",id:"user",parentId:null,message:{role:"user",content:[{type:"text",text:"status?"}]}},
           {type:"custom",id:"mark",parentId:"user",customType:"stall-guard-abort",data:{seconds:45}},
           {type:"message",id:"stall",parentId:"mark",message:{role:"assistant",content:[],stopReason:"aborted"}},
-          {type:"message",id:"user2",parentId:"stall",message:{role:"user",content:[{type:"text",text:"again"}]}},
+          {type:"custom_message",id:"note",parentId:"stall",customType:"stall-guard",display:true,content:"The model stream went silent for 45s before producing anything. It resends automatically at 19:02:18, after the provider's stall window."},
+          {type:"message",id:"user1",parentId:"note",message:{role:"user",content:[{type:"text",text:"status again?"}]}},
+          {type:"custom",id:"mark1",parentId:"user1",customType:"stall-guard-abort",data:{seconds:45}},
+          {type:"message",id:"stall1",parentId:"mark1",message:{role:"assistant",content:[],stopReason:"aborted"}},
+          {type:"message",id:"user2",parentId:"stall1",message:{role:"user",content:[{type:"text",text:"again"}]}},
           {type:"message",id:"other",parentId:"user2",message:{role:"assistant",content:[],stopReason:"aborted"}}
         ]}}),0)
       } else if (test.phase === 4) {
         var text = test.visibleText(rail)
         if (text.indexOf(test.stalled) < 0) throw new Error("stall-guard abort is not named as a stall")
+        if (text.indexOf("the model was silent for 45s; resending automatically at 19:02:18") < 0) throw new Error("a stall that resends itself does not say when")
+        if (text.indexOf("It resends automatically") >= 0) throw new Error("the resend notice was not folded into the stall line")
+        if (text.split(test.stalled).length !== 2) throw new Error("only the stall with no automatic resend should read as an error")
         if (text.split("aborted externally").length !== 2) throw new Error("only the unmarked abort should read as external")
         console.log("PASS: stall-guard abort is named; an unmarked abort still reads as external")
         Qt.quit()

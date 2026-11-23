@@ -1155,7 +1155,9 @@ Item {
           //   trailing + we sent an abort recently → YOU interrupted (red ⏹)
           //   trailing, no abort of ours → something ELSE stopped it — another
           //     client, the orchestrator, or the agent tripping its own keybinds
-          if (msg._stalledFor) {
+          if (msg._stalledFor && msg._stallResending) {
+            items.push({ kind: "cmd", tool: "info", text: "⏱ the model was silent for " + msg._stalledFor + "s; " + msg._stallResending })
+          } else if (msg._stalledFor) {
             items.push({ kind: "cmd", tool: "error", text: "⏱ stalled — the model was silent for " + msg._stalledFor + "s, so the stall guard cancelled this turn" })
           } else if (!isLast) {
             items.push({ kind: "cmd", tool: "info", text: "· redirected mid-turn (steer)" })
@@ -1254,6 +1256,14 @@ Item {
           && e.data && e.data.decision === "approved") {
         msgs.push({ role: "userBashApproval", command: e.data.command || "", _mid: e.id })
         continue
+      }
+      if (e.type === "custom_message" && e.customType === "stall-guard" && msgs.length && msgs[msgs.length - 1]._stalledFor) {
+        var resend = /resends automatically at ([\d:]+)|goes out in about (\d+ minutes?)/.exec(String(e.content || ""))
+        // Folded into the stall's line: recovering on its own is not an error the user must act on.
+        if (resend) {
+          msgs[msgs.length - 1]._stallResending = resend[1] ? "resending automatically at " + resend[1] : "your message goes out in about " + resend[2]
+          continue
+        }
       }
       if (e.type === "custom_message" && e.display !== false && e.displayToUser !== false) {
         msgs.push({ role: "custom", customType: e.customType, content: e.content,
