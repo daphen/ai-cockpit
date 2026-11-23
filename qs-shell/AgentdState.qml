@@ -1166,6 +1166,9 @@ Item {
           } else {
             items.push({ kind: "cmd", tool: "error", text: "⚡ aborted externally — another client or the agent itself stopped this turn" })
           }
+        } else if (/^Anthropic stream stalled/.test(String(msg.errorMessage || "")) && (isLast ? isBusy(sid) : msgs[mi + 1].role === "assistant")) {
+          // anthropic-stall-guard ends a ping-only stream so pi's own retry resends it; that recovers by itself.
+          items.push({ kind: "cmd", tool: "info", text: "⏱ the model stream never started; " + (isLast ? "retrying automatically" : "retried automatically") })
         } else if (msg.stopReason === "error" || msg.errorMessage) {
           var em = String(msg.errorMessage || "unknown error")
           items.push({ kind: "cmd", tool: "error",
