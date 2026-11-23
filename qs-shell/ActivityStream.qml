@@ -362,7 +362,7 @@ FocusScope {
     }
     return out.filter(c => c.changes.length || c.outcome).sort((a, b) => a.at - b.at)
   }
-  // Past days fold to one row so today is what's on screen, except days within 6h of the newest card:
+  // Past days fold to one row so today is what's on screen, except days within 6h of today's newest card:
   // work that runs past midnight must not collapse under the cursor.
   property var openDays: ({})
   readonly property var rows: {
@@ -371,6 +371,8 @@ FocusScope {
     // Plain fields, not Maps keyed by card: Map lookups made this sort ~100ms for two weeks of cards.
     var counts = {}, dayNames = {}, open = openDays, recent = {}
     var newest = shown.reduce((m, c) => Math.max(m, c.at), 0)
+    // Only once today has work: otherwise all of yesterday stays open, and every card is a realized delegate.
+    if (new Date(newest).setHours(0, 0, 0, 0) !== new Date().setHours(0, 0, 0, 0)) newest = Infinity
     for (var c of shown) {
       var st = c.ctx.at || c.changes.reduce((m, e) => Math.min(m, e.at), c.at), midnight = new Date(st).setHours(0, 0, 0, 0)
       c.start = st; c.day = dayNames[midnight] || (dayNames[midnight] = dayLabel(st))
