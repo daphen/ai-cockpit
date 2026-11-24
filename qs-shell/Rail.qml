@@ -43,7 +43,7 @@ Item {
   property bool _tabAwaiting: false
   onReportedTabChanged: {
     if (reportedTab === workspaceTab) { _tabAwaiting = false; tabConfirm.stop() }
-    else if (!_tabAwaiting && workspaceTab !== "studio" && workspaceTab !== "activity") workspaceTab = reportedTab
+    else if (!_tabAwaiting && workspaceTab !== "studio" && workspaceTab !== "activity" && workspaceTab !== "map") workspaceTab = reportedTab
   }
   // A hot reload keeps the open tab instead of falling back to the startup default.
   PersistentProperties {
@@ -1417,7 +1417,7 @@ Item {
     return 'require("cockpit").workspace(' + [scopeMode, sid, localCwd, plan, view || "", latest, String(ss.profile || ""), String(ss.scope || ""), rail._isRemote(cwd) && socket !== remoteNvimSock ? cwd : ""].map(function(value) { return JSON.stringify(value) }).join(",") + ')'
   }
   function showWorkspace(view, keepFocus) {
-    if (view === "studio" || view === "activity") {
+    if (view === "studio" || view === "activity" || view === "map") {
       workspaceTab = view
       _tabAwaiting = false
       tabConfirm.stop()

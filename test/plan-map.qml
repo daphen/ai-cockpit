@@ -1,0 +1,60 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import "."
+ShellRoot {
+  id: test
+  readonly property string repo: Quickshell.env("HOME") + "/repo"
+  property int phase: 0
+  property bool failed: false
+  function fail(message) { failed = true; throw new Error(message) }
+  QtObject {
+    id: fake
+    property int feedGen: 0
+    property var feeds: ({ worker: [] })
+    signal sessionSettled(string sid)
+    function _isCodeEdit(path) { return !/\.progress\.json$/.test(path) }
+    function isBusy(sid) { return true }
+  }
+  FileView { id: doc; path: test.repo + "/.plans/demo.md"; printErrors: false }
+  FileView { id: progress; path: test.repo + "/.plans/demo.progress.json"; printErrors: false }
+  function writeProgress(statuses) {
+    progress.setText(JSON.stringify({ phase: "implementing", flow: [
+      { step: "Fetch unread counts", status: statuses[0], files: ["src/fetch.ts"] },
+      { step: "Show a badge", status: statuses[1], files: ["src/badge.tsx", "src/style.css"] }],
+      planned: [{ file: "src/fetch.ts", status: statuses[0] === "done" ? "done" : "pending" },
+                { file: "src/badge.tsx", status: "pending" }, { file: "src/style.css", status: "pending" }] }))
+  }
+  FloatingWindow { visible: true; implicitWidth: 1200; implicitHeight: 800
+    PlanMap { id: map; anchors.fill: parent; agentd: fake; sid: "worker"; cwd: test.repo; plan: test.phase > 0 ? "demo" : ""; focus: true }
+  }
+  Timer { interval: 300; repeat: true; running: !test.failed
+    onTriggered: {
+      if (test.phase === 0) {
+        doc.setText("# demo — Unread badges\n\n## The shape\n\nToday nobody sees unread messages. Instead each channel shows a count.\n\n## The flow\n\n"
+          + "1. The client connects.\n1. **◆ Fetch unread counts**\n   - ask the server once\n   _(files: fetch.ts)_\n1. **◆ Show a badge**\n   - next to the channel name\n   _(files: badge.tsx)_\n\n## Surface area\n")
+        test.writeProgress(["active", "pending"])
+      } else if (test.phase === 3) {
+        var names = map.nodes.map(n => n.kind + ":" + n.title + ":" + n.status).join(" | ")
+        if (names !== "context:The client connects:context | step:Fetch unread counts:active | step:Show a badge:pending")
+          test.fail("the plan's flow did not become nodes: " + names)
+        if (map.nodes[2].files.map(f => f.path).join() !== "src/badge.tsx,src/style.css")
+          test.fail("a step's files should come from progress.json: " + JSON.stringify(map.nodes[2].files))
+        if (map.doc.goal.indexOf("Instead each channel shows a count") < 0) test.fail("goal line missing: " + map.doc.goal)
+        fake.feeds = { worker: [{ kind: "turn", items: [{ kind: "edit", path: test.repo + "/src/fetch.ts" }] }, { kind: "edit", path: "src/surprise.ts" }] }
+        fake.feedGen++
+      } else if (test.phase === 4) {
+        if (map.nodes[1].files[0].status !== "touched") test.fail("an edited planned file should light up on its step")
+        var outside = map.nodes[map.nodes.length - 1]
+        if (outside.kind !== "outside" || outside.files[0].path !== "src/surprise.ts") test.fail("an unplanned edit should land outside the plan: " + JSON.stringify(outside))
+        test.writeProgress(["done", "active"])
+      } else if (test.phase === 7) {
+        if (map.nodes[1].status !== "done" || map.nodes[2].status !== "active") test.fail("progress changes should update the map live: " + map.nodes.map(n => n.status).join())
+        if (map.activeIndex !== 2 || map.cursor !== 2) test.fail("following should move the cursor to the working step")
+      } else if (test.phase === 8) {
+        console.log("PASS: a plan becomes a live node map; edits and progress land on their steps")
+      }
+      test.phase++
+    }
+  }
+}

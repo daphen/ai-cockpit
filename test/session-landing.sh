@@ -30,6 +30,7 @@ cp -r qs-shell/crew "$tmp/"
 cp "${1:-test/session-landing.qml}" "$tmp/shell.qml"
 [[ "${1:-}" != "test/composer-attach.qml" ]] || cp test/fake-chooser.sh "$tmp/"
 [[ "${1:-}" != "test/activity-score-batches.qml" ]] || cp qs-shell/jev-activity.py "$tmp/"
+[[ "${1:-}" != "test/plan-map.qml" ]] || { cp qs-shell/plan-map.py "$tmp/"; mkdir -p "$tmp/home/repo/.plans"; }
 mkdir -p "$tmp/home"
 if [[ "${1:-}" == "test/private-font.qml" || "${1:-}" == "test/composer-lines.qml" ]]; then
   mkdir -p "$tmp/home/.local/share"

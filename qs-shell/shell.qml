@@ -129,8 +129,10 @@ ShellRoot {
     readonly property bool dashboardActive: !!(chin.st.dashboard && chin.st.dashboard.active)
     readonly property bool studioActive: viewTabs.current === "studio"
     readonly property bool activityActive: viewTabs.current === "activity"
+    readonly property bool mapActive: viewTabs.current === "map"
     function focusLeftPane() {
       if (activityActive) activityPage.forceActiveFocus()
+      else if (mapActive) mapPanel.forceActiveFocus()
       else if (studioActive) studioPanel.forceActiveFocus()
       else if (dashboardActive) dashboard.forceActiveFocus()
       else term.forceActiveFocus()
@@ -216,7 +218,7 @@ ShellRoot {
     FocusCache { nvimSocket: term.localNvimSocket }
     FocusCache { id: remoteFocus; nvimSocket: win.remoteEditorSocket }
 
-    readonly property bool windowFocused: term.activeFocus || dashboard.activeFocus || studioPanel.activeFocus || activityPage.activeFocus || peek.activeFocus || rail.activeFocus
+    readonly property bool windowFocused: term.activeFocus || dashboard.activeFocus || studioPanel.activeFocus || mapPanel.activeFocus || activityPage.activeFocus || peek.activeFocus || rail.activeFocus
     NotificationFocus {
       active: win.modeReady && win.windowFocused && !win.railCollapsed
       session: rail.selectedRaw
@@ -238,7 +240,7 @@ ShellRoot {
       // Heal a pane/focus desync first: a QML hot-reload rebuilds the window tree and
       // can leave `pane` claiming the rail while the keyboard truly sits in the
       // terminal — the cross then answers "passed" and Ctrl+l goes dead. Reality wins.
-      if ((term.activeFocus || dashboard.activeFocus || studioPanel.activeFocus || activityPage.activeFocus || peek.activeFocus) && win.pane !== "nvim") win.pane = "nvim"
+      if ((term.activeFocus || dashboard.activeFocus || studioPanel.activeFocus || mapPanel.activeFocus || activityPage.activeFocus || peek.activeFocus) && win.pane !== "nvim") win.pane = "nvim"
       else if (rail.activeFocus && win.pane !== "rail") win.pane = "rail"
       if (dir === "right") {
         if (win.railCollapsed) return "passed"
@@ -272,7 +274,7 @@ ShellRoot {
         // Report reality, not the cached property: hot-reloads leave win.pane stale
         // ("rail" while the keyboard truly sits in the terminal), and Super+T's
         // "already on the rail?" check then hopped cockpits straight from the terminal.
-        if ((term.activeFocus || dashboard.activeFocus || studioPanel.activeFocus || activityPage.activeFocus || peek.activeFocus) && win.pane !== "nvim") win.pane = "nvim"
+        if ((term.activeFocus || dashboard.activeFocus || studioPanel.activeFocus || mapPanel.activeFocus || activityPage.activeFocus || peek.activeFocus) && win.pane !== "nvim") win.pane = "nvim"
         return win.pane
       }
       function title(): string      { return win.title }   // cockpit-ipc instance routing
@@ -422,6 +424,7 @@ ShellRoot {
             readonly property string current: rail.workspaceTab === "plan" && !rail.selectedPlan ? "code" : rail.workspaceTab
             readonly property var tabs: [{ view: "activity", label: "Activity", icon: "clock" }, { view: "code", label: "Code", icon: "terminal" }, { view: "vault", label: "Vault", icon: "vault-3" }]
               .concat(rail.selectedPlan ? [{ view: "plan", label: "Plan", icon: "clipboard-check" }] : [])
+              .concat(rail.selectedRaw ? [{ view: "map", label: "Map", icon: "map" }] : [])
               .concat(win.studioRoot ? [{ view: "studio", label: "Studio", icon: "paintbrush" }] : [])
             readonly property var views: tabs.map(function(tab) { return tab.view })
             function cycle(step) { rail.showWorkspace(views[(views.indexOf(current) + step + views.length) % views.length], true) }
@@ -447,7 +450,7 @@ ShellRoot {
                   width: (viewRow.width - (viewTabs.tabs.length - 1) * viewRow.spacing) / viewTabs.tabs.length
                   height: parent.height
                   readonly property bool active: viewTabs.current === view
-                  readonly property bool focusMark: active && (term.activeFocus || dashboard.activeFocus || studioPanel.activeFocus || activityPage.activeFocus || peek.activeFocus)
+                  readonly property bool focusMark: active && (term.activeFocus || dashboard.activeFocus || studioPanel.activeFocus || mapPanel.activeFocus || activityPage.activeFocus || peek.activeFocus)
                   readonly property color ink: active || viewTabHover.hovered ? rail.palette.fg : rail.palette.muted
                   LightKey {
                     anchors.fill: parent
@@ -613,6 +616,33 @@ ShellRoot {
               onLoaded: { item.root = Qt.binding(() => win.studioRoot); item.focus = true }
               onActiveFocusChanged: if (activeFocus) win.pane = "nvim"
             }
+            FocusScope {
+              id: mapPanel
+              anchors.fill: workPanel
+              visible: win.mapActive
+              enabled: visible
+              onActiveFocusChanged: if (activeFocus) win.pane = "nvim"
+              Repeater {
+                model: win.mapActive && rail.selectedRaw ? [rail.selectedRaw] : []
+                delegate: PlanMap {
+                  readonly property var session: rail._sessionOf(modelData) || ({})
+                  anchors.fill: parent
+                  focus: true
+                  agentd: win.agentd
+                  sid: modelData
+                  cwd: String(session.cwd || "")
+                  plan: String(session.plan || "")
+                  remote: rail._isRemote(cwd)
+                  ground: win.ground
+                  onFileRequested: (sid, path, line) => {
+                    var local = rail.localSessionFile(sid, path)
+                    if (local) peek.show(local, line)
+                    else { rail.openSessionFile(sid, path, line); win.pane = "nvim" }
+                  }
+                  onFocusRequested: direction => win.tryFocus(direction)
+                }
+              }
+            }
             ActivityStream {
               id: activityPage
               anchors.fill: workPanel
@@ -639,7 +669,7 @@ ShellRoot {
               z: 3
               instanceName: rail.instanceName
               ground: win.ground
-              onClosed: activityPage.forceActiveFocus()
+              onClosed: win.focusLeftPane()
             }
             Repeater {
               model: 4
