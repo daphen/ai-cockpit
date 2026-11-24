@@ -28,7 +28,8 @@ def steps_of(flow):
         body = ' '.join(l for l in lines if l)
         bold = re.match(r'\*\*(◆\s*)?(.+?)\*\*', lines[0])
         planned = bool(bold and bold.group(1)) or lines[0].lstrip('*').startswith('◆')
-        title = bold.group(2) if bold else re.split(r'(?<=[.!?])\s', lines[0])[0]
+        lead = ' '.join(l for l in lines if l and not l.startswith(('- ', '_('))) if not bold else ''
+        title = bold.group(2) if bold else re.split(r'(?<=[.!?])\s', lead)[0]
         title = re.sub(r'\s*→\s*done\.?$', '', title.lstrip('◆ ').strip())
         files = re.search(r'files:\s*([^)]*)\)', body)
         bullets, bullet = [], None
@@ -39,7 +40,7 @@ def steps_of(flow):
             elif l and bullet is not None and not l.startswith('_('):
                 bullet.append(l)
         detail = [re.sub(r'\s*_\(.*$', '', ' '.join(b)).strip() for b in bullets]
-        steps.append(dict(title=title.rstrip('.'), planned=planned,
+        steps.append(dict(title=title.replace('`', '').rstrip('.'), planned=planned,
                           notes=[f.strip(' `') for f in files.group(1).split(',')] if files else [],
                           detail=[d for d in detail if d]))
     return steps
