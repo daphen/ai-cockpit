@@ -42,12 +42,14 @@ ShellRoot {
           test.fail("the plan's flow did not become nodes: " + names)
         if (map.nodes[2].files.map(f => f.path).join() !== "src/badge.tsx,src/style.css")
           test.fail("a step's files should come from progress.json: " + JSON.stringify(map.nodes[2].files))
-        if (map.doc.goal.indexOf("Instead each channel shows a count") < 0) test.fail("goal line missing: " + map.doc.goal)
+        if (map.doc.goal !== "Each channel shows a count.") test.fail("the header should show the goal, not today's background: " + map.doc.goal)
+        if (map.nodes.map(n => n.number).join() !== "0,1,2") test.fail("planned steps should be numbered in reading order")
         fake.feeds = { worker: [{ kind: "turn", items: [{ kind: "edit", path: test.repo + "/src/fetch.ts" }] }, { kind: "edit", path: "src/surprise.ts" }] }
         fake.feedGen++
       } else if (test.phase === 4) {
         if (map.nodes[1].files[0].status !== "touched") test.fail("an edited planned file should light up on its step")
         var outside = map.nodes[map.nodes.length - 1]
+        if (!map.hasOutside || map.nodeItem(map.nodes.length - 1) === map.nodeItem(map.gridCount - 1)) test.fail("outside-the-plan files should sit apart from the flow")
         if (outside.kind !== "outside" || outside.files[0].path !== "src/surprise.ts") test.fail("an unplanned edit should land outside the plan: " + JSON.stringify(outside))
         test.writeProgress(["done", "active"])
       } else if (test.phase === 7) {

@@ -46,6 +46,42 @@ def steps_of(flow):
     return steps
 
 
+def git(cwd, *args):
+    done = subprocess.run(['git', '-C', cwd, *args], capture_output=True, text=True, timeout=15)
+    return done.stdout if done.returncode == 0 else ''
+
+
+def changes_of(cwd):
+    bases = [b for b in (git(cwd, 'merge-base', 'HEAD', ref).strip() for ref in ('origin/main', 'origin/master', 'main', 'master')) if b]
+    base = min(bases, key=lambda b: int(git(cwd, 'rev-list', '--count', b + '..HEAD') or 0), default='')
+    if not base:
+        return {}
+    changes = {}
+    for line in git(cwd, 'diff', '--name-status', '--no-renames', base).splitlines():
+        kind, _, path = line.partition('\t')
+        changes[path] = dict(kind=kind[:1], add=0, remove=0)
+    for line in git(cwd, 'diff', '--numstat', '--no-renames', base).splitlines():
+        add, remove, path = line.split('\t', 2)
+        if path in changes and add != '-':
+            changes[path].update(add=int(add), remove=int(remove))
+    for path in git(cwd, 'ls-files', '--others', '--exclude-standard').splitlines():
+        try:
+            lines = (pathlib.Path(cwd) / path).read_bytes().count(b'\n')
+        except OSError:
+            continue
+        changes[path] = dict(kind='A', add=lines, remove=0)
+    return changes
+
+
+def goal_of(shape):
+    text = ' '.join(shape.split())
+    instead = re.search(r'\bInstead,?\s+(.*)', text)
+    if not instead:
+        return text
+    rest = instead.group(1)
+    return rest[:1].upper() + rest[1:]
+
+
 def build(dirs, key):
     folder = next((d for d in dirs if (d / (key + '.md')).exists() or (d / (key + '.progress.json')).exists()), None)
     if folder is None:
@@ -56,7 +92,7 @@ def build(dirs, key):
     state = json.loads(progress.read_text()) if progress.exists() else {}
     heading = text.split('\n', 1)[0]
     title = re.sub(r'^#\s+(\S+\s+[—-]\s+)?', '', heading).strip() if heading.startswith('# ') else key
-    goal = ' '.join(section(text, 'The shape').split())
+    goal = goal_of(section(text, 'The shape'))
     steps = steps_of(section(text, 'The flow'))
     flow = state.get('flow') or []
     planned_files = [p for p in state.get('planned') or [] if p.get('file')]
@@ -94,7 +130,7 @@ def build(dirs, key):
 
 def main():
     request = json.loads(sys.argv[1])
-    cwd, key = request['cwd'], request['plan']
+    cwd, key = request['cwd'], request.get('plan') or ''
     if request.get('remote'):
         user = os.getenv('COCKPIT_VM_USER') or os.getenv('HEIDR_VM_USER') or 'david_karlsson_lovable_dev'
         vm = os.getenv('COCKPIT_VM') or os.getenv('HEIDR_VM') or 'dev-heidr-2a39'
@@ -106,7 +142,9 @@ def main():
         return
     vault = pathlib.Path.home() / 'personal/notes/storage/plans'
     dirs = ([vault] if (pathlib.Path.home() / 'personal/notes/.git').is_dir() else []) + [pathlib.Path(cwd) / '.plans']
-    print(json.dumps(build(dirs, key)))
+    doc = build(dirs, key) if key else dict(found=False)
+    doc['changes'] = changes_of(cwd) if os.path.isdir(cwd) else {}
+    print(json.dumps(doc))
 
 
 if __name__ == '__main__':

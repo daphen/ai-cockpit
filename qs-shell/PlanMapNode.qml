@@ -17,11 +17,13 @@ Item {
   readonly property bool context: node.kind === "context"
   readonly property bool active: status === "active"
   readonly property bool pending: status === "pending"
-  readonly property real pad: 16 * u
+  readonly property bool outside: node.kind === "outside" && status === "outside"
+  readonly property real pad: (context ? 12 : 16) * u
   readonly property color accent: Theme.cursor
+  readonly property var changeStyle: ({ new: { text: "NEW", color: Theme.green }, changed: { text: "CHANGED", color: Theme.sky },
+                                        removed: { text: "REMOVED", color: Theme.red } })[node.change || ""] || null
   width: nodeWidth * u
   height: body.implicitHeight + pad * 2
-  opacity: context ? 0.55 : 1
 
   Rectangle {
     id: glow
@@ -44,7 +46,7 @@ Item {
     radius: 12 * card.u
     color: card.context || card.pending ? "transparent" : Theme.surface1
     border.width: card.pending ? 0 : 1
-    border.color: card.active ? card.accent : node.kind === "outside" ? Theme.yellow : Theme.hairline
+    border.color: card.active ? card.accent : card.outside ? Theme.yellow : card.context ? Theme.hairlineSoft : Theme.hairline
     Behavior on color { ColorAnimation { duration: 260 } }
   }
   Shape {
@@ -76,28 +78,43 @@ Item {
     x: card.pad; y: card.pad
     width: card.width - card.pad * 2
     spacing: 8 * card.u
-    Row {
-      spacing: 7 * card.u
-      Rectangle {
-        anchors.verticalCenter: parent.verticalCenter
-        width: 8 * card.u; height: width; radius: width / 2
-        color: card.status === "done" ? Theme.green : card.active ? card.accent : node.kind === "outside" ? Theme.yellow : "transparent"
-        border.width: card.pending || card.context ? 1 : 0
-        border.color: Theme.fg_muted
-        Behavior on color { ColorAnimation { duration: 260 } }
+    Item {
+      width: parent.width
+      height: Math.max(badges.height, mark.height)
+      visible: !card.context && !card.outside
+      Row {
+        id: badges
+        spacing: 8 * card.u
+        Text {
+          visible: (node.number || 0) > 0
+          text: String(node.number)
+          color: Theme.fg_muted
+          font.family: Theme.fontFamily; font.pixelSize: Math.round(11 * card.u); font.weight: 700
+        }
+        Text {
+          visible: !!card.changeStyle && !card.outside
+          text: card.changeStyle ? card.changeStyle.text : ""
+          color: card.changeStyle ? card.changeStyle.color : Theme.fg_muted
+          font.family: Theme.fontFamily; font.pixelSize: Math.round(10.5 * card.u); font.letterSpacing: 0.8 * card.u; font.weight: 600
+        }
       }
       Text {
-        text: ({ done: "DONE", active: "WORKING", pending: "PLANNED", context: "ALREADY EXISTS", outside: "NOT IN THE PLAN" })[card.status] || card.status.toUpperCase()
-        color: card.active ? card.accent : Theme.fg_muted
-        font.family: Theme.fontFamily; font.pixelSize: Math.round(10.5 * card.u); font.letterSpacing: 0.8 * card.u; font.weight: 600
+        id: mark
+        anchors.right: parent.right
+        text: card.status === "done" ? "✓" : card.active ? "working" : card.pending ? "planned" : ""
+        color: card.status === "done" ? Theme.green : card.active ? card.accent : Theme.fg_muted
+        font.family: Theme.fontFamily; font.pixelSize: Math.round((card.status === "done" ? 13 : 10.5) * card.u); font.weight: 600
+        font.letterSpacing: card.status === "done" ? 0 : 0.6 * card.u
+        Behavior on color { ColorAnimation { duration: 260 } }
       }
     }
     Text {
       width: parent.width
-      text: String(node.title || "")
+      text: card.context ? "already there · " + String(node.title || "") : String(node.title || "")
       wrapMode: Text.Wrap
-      color: Theme.fg
-      font.family: Theme.fontFamily; font.pixelSize: Math.round((card.showFiles ? 15 : 20) * card.u); font.weight: 600
+      color: card.context ? Theme.fg_muted : card.outside ? Theme.yellow : Theme.fg
+      font.family: Theme.fontFamily; font.weight: card.context ? 400 : 600
+      font.pixelSize: Math.round((card.context ? 12 : card.showFiles ? 15 : 20) * card.u)
       lineHeight: 1.15
     }
     Column {
@@ -135,9 +152,12 @@ Item {
           readonly property var file: (card.node.files || [])[index] || ({ path: "", status: "pending" })
           readonly property bool label: file.status === "label"
           readonly property bool real: file.status === "done" || file.status === "touched"
-          readonly property var parts: String(file.path).split("/")
+          readonly property string path: String(file.path)
+          readonly property string base: path.slice(path.lastIndexOf("/") + 1)
+          readonly property string folder: { var parts = path.split("/"); return parts.length > 1 ? parts[parts.length - 2] + "/" : "" }
+          readonly property var change: file.change || null
           width: files.width
-          height: name.implicitHeight + 4 * card.u
+          height: line.height + (why.visible ? why.height + 3 * card.u : 0) + 4 * card.u
           Rectangle {
             id: flash
             anchors { fill: parent; leftMargin: -6 * card.u; rightMargin: -6 * card.u }
@@ -153,28 +173,78 @@ Item {
           }
           onRealChanged: if (real) arrive()
           Component.onCompleted: if (real && card.status === "active") arrive()
-          Rectangle {
-            id: dot
-            anchors.verticalCenter: parent.verticalCenter
-            width: 6 * card.u; height: width; radius: width / 2
-            visible: !row.label
-            color: row.real ? (row.file.status === "done" ? Theme.fg_secondary : card.accent) : "transparent"
-            border.width: row.real ? 0 : 1
-            border.color: Theme.fg_muted
-            Behavior on color { ColorAnimation { duration: 260 } }
+          Item {
+            id: line
+            y: 2 * card.u
+            width: parent.width
+            height: name.implicitHeight
+            Rectangle {
+              id: dot
+              anchors.verticalCenter: parent.verticalCenter
+              width: 6 * card.u; height: width; radius: width / 2
+              visible: !row.label
+              color: row.real ? (row.file.status === "done" ? Theme.fg_secondary : card.accent) : "transparent"
+              border.width: row.real ? 0 : 1
+              border.color: Theme.fg_muted
+              Behavior on color { ColorAnimation { duration: 260 } }
+            }
+            Text {
+              id: name
+              x: row.label ? 0 : dot.width + 8 * card.u
+              width: Math.min(implicitWidth, line.width - x - stats.width - 8 * card.u)
+              text: row.label ? row.path : row.base
+              elide: Text.ElideMiddle
+              color: row.real ? Theme.fg : Theme.fg_muted
+              font.family: Theme.fontFamily; font.pixelSize: Math.round(12 * card.u); font.italic: row.label
+            }
+            Text {
+              anchors { left: name.right; leftMargin: 7 * card.u; right: stats.left; rightMargin: 8 * card.u; baseline: name.baseline }
+              visible: !row.label && row.folder !== "" && width >= implicitWidth
+              text: row.folder
+              elide: Text.ElideRight
+              color: Theme.fg_muted
+              font.family: Theme.fontFamily; font.pixelSize: Math.round(11 * card.u)
+            }
+            Row {
+              id: stats
+              anchors { right: parent.right; verticalCenter: name.verticalCenter }
+              spacing: 5 * card.u
+              visible: !!row.change
+              Text {
+                visible: !!row.change && row.change.add > 0
+                text: "+" + (row.change ? row.change.add : 0)
+                color: Theme.green
+                font.family: Theme.fontFamily; font.pixelSize: Math.round(11 * card.u)
+              }
+              Text {
+                visible: !!row.change && row.change.remove > 0
+                text: "−" + (row.change ? row.change.remove : 0)
+                color: Theme.red
+                font.family: Theme.fontFamily; font.pixelSize: Math.round(11 * card.u)
+              }
+              Text {
+                visible: !!row.change && row.change.kind === "D"
+                text: "deleted"
+                color: Theme.red
+                font.family: Theme.fontFamily; font.pixelSize: Math.round(11 * card.u)
+              }
+            }
           }
           Text {
-            id: name
-            anchors { left: dot.right; leftMargin: 8 * card.u; right: parent.right; verticalCenter: parent.verticalCenter }
-            text: row.label ? row.file.path
-              : row.parts.length > 2 ? "…/" + row.parts.slice(-2).join("/") : String(row.file.path)
-            elide: Text.ElideMiddle
-            color: row.real ? Theme.fg_secondary : Theme.fg_muted
-            font.family: Theme.fontFamily; font.pixelSize: Math.round(12 * card.u); font.italic: row.label
+            id: why
+            anchors { top: line.bottom; topMargin: 3 * card.u; left: parent.left; leftMargin: dot.width + 8 * card.u; right: parent.right }
+            visible: !!row.file.why
+            text: String(row.file.why || "").replace(/^\w+ [0-9a-f]+-[0-9a-f]+:\s*/, "")
+            wrapMode: Text.Wrap
+            maximumLineCount: card.expanded ? 12 : 3
+            elide: Text.ElideRight
+            color: Theme.fg_secondary
+            font.family: Theme.fontFamily; font.pixelSize: Math.round(11.5 * card.u)
+            lineHeight: 1.2
           }
-          TapHandler { enabled: !row.label; onTapped: card.fileTapped(row.file.path) }
+          TapHandler { enabled: !row.label; onTapped: card.fileTapped(row.path) }
           HoverHandler { id: hover; cursorShape: row.label ? Qt.ArrowCursor : Qt.PointingHandCursor }
-          ToolTipText { visible: hover.hovered && !row.label; text: row.file.path }
+          ToolTipText { visible: hover.hovered && !row.label; text: row.path }
         }
       }
     }

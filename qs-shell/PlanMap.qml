@@ -39,24 +39,47 @@ FocusScope {
   readonly property var touched: touchedKey ? touchedKey.split("\n") : []
 
   function _same(a, b) { return a === b || a.endsWith("/" + b) || b.endsWith("/" + a) }
+  function _changeOf(path) {
+    var changes = doc.changes || {}
+    if (changes[path]) return changes[path]
+    for (var key in changes) if (_same(key, path)) return changes[key]
+    return null
+  }
+  function _withChange(file) {
+    var change = file.status === "label" ? null : _changeOf(file.path)
+    return change ? Object.assign({}, file, { change: change }) : file
+  }
+  function _stepChange(files) {
+    var kinds = files.filter(f => f.change).map(f => f.change.kind)
+    if (!kinds.length) return ""
+    if (kinds.every(k => k === "A")) return "new"
+    if (kinds.every(k => k === "D")) return "removed"
+    return "changed"
+  }
   readonly property var nodes: {
-    var out = [], live = touched.slice()
+    var out = [], live = touched.slice(), number = 0
     var claim = function(file) {
       var hit = live.findIndex(p => root._same(p, file.path))
-      if (hit < 0) return file
+      if (hit < 0) return root._withChange(file)
       live.splice(hit, 1)
-      return Object.assign({}, file, { status: file.status === "done" ? "done" : "touched" })
+      return root._withChange(Object.assign({}, file, { status: file.status === "done" ? "done" : "touched" }))
+    }
+    var make = function(kind, title, status, detail, files) {
+      return { kind: kind, title: title, status: status, detail: detail, files: files, change: root._stepChange(files),
+               number: kind === "step" ? ++number : 0 }
     }
     if (doc.found) {
       for (var step of doc.steps)
-        out.push({ kind: step.planned ? "step" : "context", title: step.title, status: step.status, detail: step.detail, files: step.files.map(claim) })
-      if (doc.loose.length) out.push({ kind: "loose", title: "Also in the plan", status: "pending", detail: [], files: doc.loose.map(claim) })
+        out.push(make(step.planned ? "step" : "context", step.title, step.status, step.detail, step.planned ? step.files.map(claim) : []))
+      if (doc.loose.length) out.push(make("loose", "Also in the plan", "pending", [], doc.loose.map(claim)))
     }
-    var outside = (doc.outside || []).map(claim).concat(live.map(p => ({ path: p, status: "touched" })))
-    if (outside.length) out.push({ kind: "outside", title: doc.found ? "Outside the plan" : "Changed in this session",
-      status: doc.found ? "outside" : (agentd && agentd.isBusy(sid) ? "active" : "done"), detail: [], files: outside })
+    var outside = (doc.outside || []).map(claim).concat(live.map(p => root._withChange({ path: p, status: "touched" })))
+    if (outside.length) out.push(make("outside", doc.found ? "Outside the plan" : "Changed in this session",
+      doc.found ? "outside" : (agentd && agentd.isBusy(sid) ? "active" : "done"), [], outside))
     return out
   }
+  readonly property bool hasOutside: nodes.length > 0 && nodes[nodes.length - 1].kind === "outside"
+  readonly property int gridCount: nodes.length - (hasOutside ? 1 : 0)
   readonly property var mapped: !agentd ? [] : agentd.sessions.filter(s => s.plan && s.name !== sid && s.id !== sid)
   readonly property bool empty: loaded && !nodes.length
   readonly property int flowCount: nodes.filter(n => n.kind === "step" || n.kind === "context").length
@@ -70,8 +93,7 @@ FocusScope {
     id: reload
     interval: 150
     onTriggered: {
-      if (!root.plan && !root.loaded) { root.loaded = true; return }
-      if (!root.plan) return
+      if (!root.cwd) { root.loaded = true; return }
       if (runner.running) { restart(); return }
       runner.command = ["python3", Qt.resolvedUrl("plan-map.py").toString().replace(/^file:\/\//, ""),
         JSON.stringify({ cwd: root.cwd, plan: root.plan, remote: root.remote })]
@@ -137,7 +159,7 @@ FocusScope {
     gx.to = x; gy.to = y; gz.to = z
     glide.start()
   }
-  function nodeItem(i) { return nodeRepeater.itemAt(i) }
+  function nodeItem(i) { return i < gridCount ? nodeRepeater.itemAt(i) : hasOutside ? outsideCard : null }
   function centerOn(i, z) {
     var item = nodeItem(i)
     if (!item) return
@@ -149,9 +171,9 @@ FocusScope {
   }
   function overview() {
     if (!grid.width) return
-    var w = grid.width / u, h = grid.height / u
+    var w = world.width / u, h = world.height / u
     var z = _clampZoom(Math.min(1, (width - 96) / w, (height - topRoom - 72) / h))
-    glideTo((width - w * z) / 2, topRoom + Math.max(8, (height - topRoom - 40 - h * z) / 2), z)
+    glideTo((width - w * z) / 2, topRoom + 8, z)
   }
   function moveCursor(delta) {
     if (!nodes.length) return
@@ -175,6 +197,7 @@ FocusScope {
       root.overview()
       glide.complete()
       if (root.activeIndex >= 0) { root.cursor = root.activeIndex; diveIn.start() }
+      else root.cursor = Math.max(0, root.nodes.findIndex(n => n.kind === "step"))
     }
   }
   Timer { id: diveIn; interval: 450; onTriggered: if (root.follow) root.centerOn(root.activeIndex, 1) }
@@ -265,8 +288,8 @@ FocusScope {
     else if (root.empty && (k === Qt.Key_Return || k === Qt.Key_Enter) && mapped[cursor]) sessionRequested(mapped[cursor].name)
     else if (k === Qt.Key_H || k === Qt.Key_Left) moveCursor(-1)
     else if (k === Qt.Key_L || k === Qt.Key_Right) moveCursor(1)
-    else if (k === Qt.Key_J || k === Qt.Key_Down) moveCursor(cols)
-    else if (k === Qt.Key_K || k === Qt.Key_Up) moveCursor(-cols)
+    else if (k === Qt.Key_J || k === Qt.Key_Down) moveCursor(hasOutside && cursor + cols >= gridCount ? nodes.length - 1 - cursor : cols)
+    else if (k === Qt.Key_K || k === Qt.Key_Up) moveCursor(hasOutside && cursor === nodes.length - 1 ? Math.max(0, gridCount - cols) - cursor : -cols)
     else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) toggleDetail(cursor)
     else if (k === Qt.Key_Plus || k === Qt.Key_Equal) { follow = false; glideTo(width / 2 - (width / 2 - camX) * _clampZoom(zoom * 1.25) / zoom, height / 2 - (height / 2 - camY) * _clampZoom(zoom * 1.25) / zoom, _clampZoom(zoom * 1.25)) }
     else if (k === Qt.Key_Minus) { follow = false; glideTo(width / 2 - (width / 2 - camX) * _clampZoom(zoom / 1.25) / zoom, height / 2 - (height / 2 - camY) * _clampZoom(zoom / 1.25) / zoom, _clampZoom(zoom / 1.25)) }
@@ -285,7 +308,7 @@ FocusScope {
     scale: root.zoom / root.u
     transformOrigin: Item.TopLeft
     width: grid.width
-    height: grid.height
+    height: hasOutside ? outsideCard.y + outsideCard.height : grid.height
 
     Repeater {
       model: CountModel { size: Math.max(0, root.flowCount - 1) }
@@ -303,12 +326,12 @@ FocusScope {
              Qt.point(a.x + a.width + grid.columnSpacing / 2, midY), Qt.point(b.x - grid.columnSpacing / 2, midY),
              Qt.point(b.x - grid.columnSpacing / 2, b.y + hy), Qt.point(b.x - 3 * root.u, b.y + hy)]
         readonly property bool pending: !!b && b.node.status === "pending"
-        readonly property color ink: pending ? Theme.dimmedFg : Qt.rgba(Theme.fg.r, Theme.fg.g, Theme.fg.b, 0.42)
+        readonly property color ink: Qt.rgba(Theme.fg.r, Theme.fg.g, Theme.fg.b, wraps ? 0.16 : pending ? 0.24 : 0.42)
         anchors.fill: parent
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
           strokeColor: edge.ink
-          strokeWidth: 1.5 * root.u
+          strokeWidth: (edge.wraps ? 1 : 1.5) * root.u
           fillColor: "transparent"
           joinStyle: ShapePath.RoundJoin
           strokeStyle: edge.pending ? ShapePath.DashLine : ShapePath.SolidLine
@@ -345,7 +368,7 @@ FocusScope {
       }
       Repeater {
         id: nodeRepeater
-        model: CountModel { size: root.nodes.length }
+        model: CountModel { size: root.gridCount }
         delegate: PlanMapNode {
           required property int index
           node: root.nodes[index] || ({ kind: "step", title: "", status: "pending", detail: [], files: [] })
@@ -358,6 +381,22 @@ FocusScope {
           onFileTapped: path => root.fileRequested(root.sid, path, 0)
         }
       }
+    }
+    PlanMapNode {
+      id: outsideCard
+      readonly property int index: root.nodes.length - 1
+      visible: root.hasOutside
+      y: grid.height + root.gap * 1.1 * root.u
+      node: root.hasOutside ? root.nodes[index] : ({ kind: "outside", title: "", status: "outside", detail: [], files: [] })
+      u: root.u
+      nodeWidth: Math.min(grid.width / root.u, root.nodeW * 2 + root.gap)
+      showFiles: root.showFiles
+      expanded: !!root.expanded[index]
+      selected: root.cursor === index && root.activeFocus
+      opacity: visible ? 1 : 0
+      Behavior on y { enabled: !root.settling; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+      onTapped: { root.cursor = index; root.follow = false; root.forceActiveFocus(); root.toggleDetail(index) }
+      onFileTapped: path => root.fileRequested(root.sid, path, 0)
     }
   }
 
@@ -393,8 +432,9 @@ FocusScope {
       width: parent.width
       visible: text.length > 0
       text: root.doc.found ? root.doc.goal : ""
+      textFormat: Text.PlainText
       wrapMode: Text.Wrap
-      maximumLineCount: 3
+      maximumLineCount: 4
       elide: Text.ElideRight
       color: Theme.fg_secondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize - 1
       lineHeight: 1.2
