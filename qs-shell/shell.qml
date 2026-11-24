@@ -640,6 +640,7 @@ ShellRoot {
                     else { rail.openSessionFile(sid, path, line); win.pane = "nvim" }
                   }
                   onFocusRequested: direction => win.tryFocus(direction)
+                  onSessionRequested: name => { rail.activeRaw = name; Qt.callLater(win.focusLeftPane) }
                 }
               }
             }

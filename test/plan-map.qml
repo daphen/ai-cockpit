@@ -12,6 +12,7 @@ ShellRoot {
     id: fake
     property int feedGen: 0
     property var feeds: ({ worker: [] })
+    property var sessions: [{ id: "worker", name: "worker", plan: "demo" }, { id: "other", name: "other", plan: "EVERY-1", status: "streaming" }, { id: "boss", name: "boss" }]
     signal sessionSettled(string sid)
     function _isCodeEdit(path) { return !/\.progress\.json$/.test(path) }
     function isBusy(sid) { return true }
@@ -31,6 +32,7 @@ ShellRoot {
   Timer { interval: 300; repeat: true; running: !test.failed
     onTriggered: {
       if (test.phase === 0) {
+        if (!map.empty || map.mapped.map(s => s.name).join() !== "other") test.fail("an empty map should offer the sessions that have one: " + map.mapped.map(s => s.name))
         doc.setText("# demo — Unread badges\n\n## The shape\n\nToday nobody sees unread messages. Instead each channel shows a count.\n\n## The flow\n\n"
           + "1. The client connects.\n1. **◆ Fetch unread counts**\n   - ask the server once\n   _(files: fetch.ts)_\n1. **◆ Show a badge**\n   - next to the channel name\n   _(files: badge.tsx)_\n\n## Surface area\n")
         test.writeProgress(["active", "pending"])

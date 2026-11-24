@@ -14,6 +14,7 @@ FocusScope {
   property color ground: Theme.bg
   signal fileRequested(string sid, string path, int line)
   signal focusRequested(string direction)
+  signal sessionRequested(string sid)
   clip: true
 
   property var doc: ({ found: false })
@@ -56,6 +57,8 @@ FocusScope {
       status: doc.found ? "outside" : (agentd && agentd.isBusy(sid) ? "active" : "done"), detail: [], files: outside })
     return out
   }
+  readonly property var mapped: !agentd ? [] : agentd.sessions.filter(s => s.plan && s.name !== sid && s.id !== sid)
+  readonly property bool empty: loaded && !nodes.length
   readonly property int flowCount: nodes.filter(n => n.kind === "step" || n.kind === "context").length
   readonly property int activeIndex: nodes.findIndex(n => n.status === "active")
   readonly property int doneSteps: nodes.filter(n => n.kind === "step" && n.status === "done").length
@@ -257,6 +260,9 @@ FocusScope {
       var step = 160
       glideTo(camX + (k === Qt.Key_H ? step : k === Qt.Key_L ? -step : 0), camY + (k === Qt.Key_K ? step : k === Qt.Key_J ? -step : 0), zoom)
     }
+    else if (root.empty && (k === Qt.Key_J || k === Qt.Key_Down || k === Qt.Key_L || k === Qt.Key_Right)) cursor = Math.min(mapped.length - 1, cursor + 1)
+    else if (root.empty && (k === Qt.Key_K || k === Qt.Key_Up || k === Qt.Key_H || k === Qt.Key_Left)) cursor = Math.max(0, cursor - 1)
+    else if (root.empty && (k === Qt.Key_Return || k === Qt.Key_Enter) && mapped[cursor]) sessionRequested(mapped[cursor].name)
     else if (k === Qt.Key_H || k === Qt.Key_Left) moveCursor(-1)
     else if (k === Qt.Key_L || k === Qt.Key_Right) moveCursor(1)
     else if (k === Qt.Key_J || k === Qt.Key_Down) moveCursor(cols)
@@ -366,6 +372,7 @@ FocusScope {
   }
   Column {
     id: header
+    visible: !root.empty
     x: 32; y: 22
     width: Math.min(parent.width - 64, 820)
     spacing: 6
@@ -393,13 +400,46 @@ FocusScope {
       lineHeight: 1.2
     }
   }
-  Text {
+  Column {
     anchors.centerIn: parent
-    visible: root.loaded && !root.nodes.length
-    text: root.plan ? "Couldn't find the plan \"" + root.plan + "\" yet" : "Nothing to map yet: no plan, and no files changed"
-    color: Theme.fg_muted; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize
+    visible: root.empty
+    spacing: 14
+    Text {
+      anchors.horizontalCenter: parent.horizontalCenter
+      text: root.plan ? "Couldn't find the plan \"" + root.plan + "\" yet" : "This session has no plan and hasn't changed any files"
+      color: Theme.fg_muted; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize
+    }
+    Text {
+      anchors.horizontalCenter: parent.horizontalCenter
+      visible: root.mapped.length > 0
+      text: "Sessions with a map"
+      color: Theme.fg_muted; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize - 3; font.letterSpacing: 0.8; font.weight: 600
+    }
+    Repeater {
+      model: root.mapped
+      delegate: Rectangle {
+        required property var modelData
+        required property int index
+        readonly property bool current: root.cursor === index && root.activeFocus
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: 420; height: 52
+        radius: 12
+        color: current || pick.hovered ? Theme.surface1 : "transparent"
+        border.width: 1
+        border.color: current ? Qt.rgba(Theme.fg.r, Theme.fg.g, Theme.fg.b, 0.55) : Theme.hairline
+        Column {
+          anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
+          spacing: 3
+          Text { text: modelData.name; color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize; font.weight: 600 }
+          Text { text: "plan " + modelData.plan + (modelData.status === "streaming" ? " · working" : ""); color: Theme.fg_muted; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize - 3 }
+        }
+        HoverHandler { id: pick; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: root.sessionRequested(modelData.name) }
+      }
+    }
   }
   Rectangle {
+    visible: !root.empty
     anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
     height: 56
     gradient: Gradient {
@@ -408,6 +448,7 @@ FocusScope {
     }
   }
   Text {
+    visible: !root.empty
     anchors { left: parent.left; bottom: parent.bottom; margins: 18 }
     text: "hjkl step · enter details · drag or scroll to pan · ctrl+scroll or +/- zoom · 0 overview · f follow" + (root.follow ? " (on)" : "")
     color: Theme.fg_muted; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize - 3
