@@ -280,8 +280,12 @@ FocusScope {
     id: pinch
     target: null
     onActiveChanged: if (active) root.userMoved()
-    onScaleChanged: delta => root.zoomAt(centroid.position.x, centroid.position.y, delta)
+    onScaleChanged: delta => { var at = root.zoomAnchor(centroid.position); root.zoomAt(at.x, at.y, delta) }
     onTranslationChanged: delta => root.panBy(delta.x, delta.y)
+  }
+  HoverHandler { id: pointer; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad }
+  function zoomAnchor(fallback) {
+    return pointer.hovered ? pointer.point.position : fallback
   }
   function wheelStep(touchpad, angle, pixel) {
     return touchpad ? angle * 1.2 : (pixel !== 0 ? pixel : angle / 8) * 5
@@ -290,7 +294,8 @@ FocusScope {
     root.userMoved()
     if (event.modifiers & Qt.ControlModifier) {
       var notch = touchpad ? event.angleDelta.y * 1.2 : event.angleDelta.y
-      root.zoomAt(wheelV.point.position.x, wheelV.point.position.y, Math.pow(1.0018, notch))
+      var at = root.zoomAnchor(Qt.point(width / 2, height / 2))
+      root.zoomAt(at.x, at.y, Math.pow(1.0018, notch))
       return
     }
     var dx = wheelStep(touchpad, event.angleDelta.x, event.pixelDelta.x)

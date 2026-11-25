@@ -7,6 +7,7 @@ ShellRoot {
   readonly property string repo: Quickshell.env("HOME") + "/repo"
   property int phase: 0
   property bool failed: false
+  property point expect
   function fail(message) { failed = true; throw new Error(message) }
   QtObject {
     id: fake
@@ -60,7 +61,15 @@ ShellRoot {
         map.wheel({ angleDelta: Qt.point(0, -40), pixelDelta: Qt.point(0, -2), modifiers: 0 }, true)
         if (Math.abs(map.camY - y0 + 48) > 0.5) test.fail("trackpad scroll should follow angleDelta, not the junk pixelDelta: moved " + (map.camY - y0))
         if (map.follow) test.fail("scrolling should stop the camera following")
-      } else if (test.phase === 8) {
+        var card = map.nodeItem(1), p = card.mapToItem(map, 0, 0)
+        test.expect = Qt.point(300 + (p.x - 300) * 1.5, 200 + (p.y - 200) * 1.5)
+        map.zoomAt(300, 200, 1.5)
+      } else if (test.phase === 10) {
+        var c = map.nodeItem(1), q = c.mapToItem(map, 0, 0)
+        if (map.u !== map.zoom) test.fail("layout should commit to the new zoom once it settles")
+        if (Math.abs(q.x - test.expect.x) > 2 || Math.abs(q.y - test.expect.y) > 2)
+          test.fail("zoom should stay anchored where it happened: expected " + test.expect + " got " + q)
+      } else if (test.phase === 11) {
         console.log("PASS: a plan becomes a live node map; edits and progress land on their steps")
       }
       test.phase++
