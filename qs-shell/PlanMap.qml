@@ -153,7 +153,22 @@ FocusScope {
     camY = py - (py - camY) * z / zoom
     zoom = z
   }
-  function userMoved() { follow = false; stopMotion() }
+  property bool userTouched: false
+  function userMoved() { follow = false; userTouched = true; stopMotion() }
+  function home() {
+    if (!grid.width) return
+    var w = world.width / u, z = _clampZoom(Math.min(1, (width - 64) / w))
+    glideTo((width - w * z) / 2, topRoom + 8, z)
+  }
+  function rehome() {
+    if (userTouched || !_placed) return
+    if (follow && activeIndex >= 0) centerOn(activeIndex, 1)
+    else home()
+  }
+  Timer { id: rehomeSoon; interval: 120; onTriggered: root.rehome() }
+  onWidthChanged: rehomeSoon.restart()
+  onHeightChanged: rehomeSoon.restart()
+  onTopRoomChanged: rehomeSoon.restart()
   function glideTo(x, y, z) {
     glide.stop()
     gx.to = x; gy.to = y; gz.to = z
@@ -177,6 +192,7 @@ FocusScope {
   }
   function moveCursor(delta) {
     if (!nodes.length) return
+    userTouched = true
     cursor = Math.max(0, Math.min(nodes.length - 1, cursor + delta))
     follow = false
     centerOn(cursor)
@@ -194,7 +210,7 @@ FocusScope {
     id: placeTimer
     interval: 60
     onTriggered: {
-      root.overview()
+      root.home()
       glide.complete()
       if (root.activeIndex >= 0) { root.cursor = root.activeIndex; diveIn.start() }
       else root.cursor = Math.max(0, root.nodes.findIndex(n => n.kind === "step"))
@@ -291,10 +307,10 @@ FocusScope {
     else if (k === Qt.Key_J || k === Qt.Key_Down) moveCursor(hasOutside && cursor + cols >= gridCount ? nodes.length - 1 - cursor : cols)
     else if (k === Qt.Key_K || k === Qt.Key_Up) moveCursor(hasOutside && cursor === nodes.length - 1 ? Math.max(0, gridCount - cols) - cursor : -cols)
     else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) toggleDetail(cursor)
-    else if (k === Qt.Key_Plus || k === Qt.Key_Equal) { follow = false; glideTo(width / 2 - (width / 2 - camX) * _clampZoom(zoom * 1.25) / zoom, height / 2 - (height / 2 - camY) * _clampZoom(zoom * 1.25) / zoom, _clampZoom(zoom * 1.25)) }
-    else if (k === Qt.Key_Minus) { follow = false; glideTo(width / 2 - (width / 2 - camX) * _clampZoom(zoom / 1.25) / zoom, height / 2 - (height / 2 - camY) * _clampZoom(zoom / 1.25) / zoom, _clampZoom(zoom / 1.25)) }
-    else if (k === Qt.Key_0) { follow = false; overview() }
-    else if (k === Qt.Key_F) { follow = true; if (activeIndex >= 0) { cursor = activeIndex; centerOn(activeIndex) } }
+    else if (k === Qt.Key_Plus || k === Qt.Key_Equal) { follow = false; userTouched = true; glideTo(width / 2 - (width / 2 - camX) * _clampZoom(zoom * 1.25) / zoom, height / 2 - (height / 2 - camY) * _clampZoom(zoom * 1.25) / zoom, _clampZoom(zoom * 1.25)) }
+    else if (k === Qt.Key_Minus) { follow = false; userTouched = true; glideTo(width / 2 - (width / 2 - camX) * _clampZoom(zoom / 1.25) / zoom, height / 2 - (height / 2 - camY) * _clampZoom(zoom / 1.25) / zoom, _clampZoom(zoom / 1.25)) }
+    else if (k === Qt.Key_0) { follow = false; userTouched = true; overview() }
+    else if (k === Qt.Key_F) { follow = true; userTouched = false; if (activeIndex >= 0) { cursor = activeIndex; centerOn(activeIndex) } }
     else if (k === Qt.Key_G && shift) { cursor = nodes.length - 1; centerOn(cursor) }
     else if (k === Qt.Key_G) { cursor = 0; centerOn(0) }
     else return
@@ -309,6 +325,7 @@ FocusScope {
     transformOrigin: Item.TopLeft
     width: grid.width
     height: hasOutside ? outsideCard.y + outsideCard.height : grid.height
+    onWidthChanged: if (!root.settling) rehomeSoon.restart()
 
     Repeater {
       model: CountModel { size: Math.max(0, root.flowCount - 1) }
@@ -386,6 +403,7 @@ FocusScope {
       id: outsideCard
       readonly property int index: root.nodes.length - 1
       visible: root.hasOutside
+      x: (grid.width - width) / 2
       y: grid.height + root.gap * 1.1 * root.u
       node: root.hasOutside ? root.nodes[index] : ({ kind: "outside", title: "", status: "outside", detail: [], files: [] })
       u: root.u
