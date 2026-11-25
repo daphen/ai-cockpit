@@ -138,13 +138,11 @@ FocusScope {
   readonly property int cols: Math.max(1, Math.min(4, Math.floor((width - 96 + gap) / (nodeW + gap))))
   readonly property real minZoom: 0.3
   readonly property real maxZoom: 2.2
-  readonly property bool showFiles: zoom >= 0.55
   readonly property bool deck: Quickshell.env("COCKPIT_DECK") === "1"
 
   property real camX: 48
   property real camY: topRoom
   property real zoom: 1
-  property real u: 1
   property real sx: 48
   property real sy: topRoom
   property bool springing: false
@@ -155,12 +153,11 @@ FocusScope {
   property bool follow: true
   property int cursor: 0
   property var expanded: ({})
-  property bool settling: false
 
   function _clampZoom(z) { return Math.max(minZoom, Math.min(maxZoom, z)) }
   function stopMotion() { glide.stop() }
   function panBy(dx, dy) {
-    var w = world.width * zoom / u, h = world.height * zoom / u, keep = 160
+    var w = world.width * zoom, h = world.height * zoom, keep = 160
     camX = Math.max(keep - w, Math.min(width - keep, camX + dx))
     camY = Math.max(topRoom + keep - h, Math.min(height - keep, camY + dy))
   }
@@ -173,10 +170,10 @@ FocusScope {
     zoom = z
   }
   property bool userTouched: false
-  function userMoved() { follow = false; userTouched = true; stopMotion(); unfreeze.stop(); freeze.opacity = 0 }
+  function userMoved() { follow = false; userTouched = true; stopMotion() }
   function home() {
     if (!grid.width) return
-    var w = world.width / u, z = _clampZoom(Math.min(1, (width - 64) / w))
+    var w = world.width, z = _clampZoom(Math.min(1, (width - 64) / w))
     glideTo((width - w * z) / 2, topRoom + 8, z)
   }
   function rehome() {
@@ -198,7 +195,7 @@ FocusScope {
   function centerOn(i, z) {
     var item = nodeItem(i)
     if (!item) return
-    var target = z === undefined ? Math.max(zoom, 0.8) : z, k = target / u
+    var target = z === undefined ? Math.max(zoom, 0.8) : z, k = target
     var x = width / 2 - (item.x + item.width / 2) * k
     var y = topRoom + Math.max(24, (height - topRoom) / 2 - item.height * k / 2) - item.y * k
     if (item.height * k > height - topRoom - 48) y = topRoom + 24 - item.y * k
@@ -206,7 +203,7 @@ FocusScope {
   }
   function overview() {
     if (!grid.width) return
-    var w = world.width / u, h = world.height / u
+    var w = world.width, h = world.height
     var z = _clampZoom(Math.min(1, (width - 96) / w, (height - topRoom - 72) / h))
     glideTo((width - w * z) / 2, topRoom + 8, z)
   }
@@ -263,38 +260,6 @@ FocusScope {
       }
     }
   }
-  onZoomChanged: settle.restart()
-  Timer {
-    id: settle
-    interval: 160
-    onTriggered: {
-      if (glide.running || pinch.active) { restart(); return }
-      if (Math.abs(root.u - root.zoom) < 0.001) return
-      var s = root.zoom / root.u
-      shot.sourceRect = Qt.rect(-world.x / s, -world.y / s, root.width / s, root.height / s)
-      freeze.fx = world.x; freeze.fy = world.y
-      unfreeze.stop()
-      freeze.opacity = 0.01
-      shot.scheduleUpdate()
-      commit.restart()
-    }
-  }
-  // Re-laying text out at the new zoom shifts it slightly; fade from a frozen frame so it never pops.
-  // A hidden ShaderEffectSource never captures, hence the 1% opacity while it grabs.
-  Timer {
-    id: commit
-    interval: 34
-    onTriggered: {
-      unfreeze.stop()
-      freeze.opacity = 1
-      root.settling = true
-      root.u = root.zoom
-      unsettle.restart()
-      unfreeze.start()
-    }
-  }
-  NumberAnimation { id: unfreeze; target: freeze; property: "opacity"; to: 0; duration: 160; easing.type: Easing.OutCubic }
-  Timer { id: unsettle; interval: 60; onTriggered: root.settling = false }
 
   Rectangle { anchors.fill: parent; color: root.ground }
 
@@ -393,11 +358,11 @@ FocusScope {
     id: world
     x: glide.running ? root.camX : root.sx
     y: glide.running ? root.camY : root.sy
-    scale: root.zoom / root.u
+    scale: root.zoom
     transformOrigin: Item.TopLeft
     width: grid.width
     height: hasOutside ? outsideCard.y + outsideCard.height : grid.height
-    onWidthChanged: if (!root.settling) rehomeSoon.restart()
+    onWidthChanged: rehomeSoon.restart()
 
     Repeater {
       model: CountModel { size: Math.max(0, root.flowCount - 1) }
@@ -406,14 +371,14 @@ FocusScope {
         required property int index
         readonly property Item a: { nodeRepeater.count; return root.nodeItem(index) }
         readonly property Item b: { nodeRepeater.count; return root.nodeItem(index + 1) }
-        readonly property real hy: 27 * root.u
+        readonly property real hy: 27
         readonly property bool wraps: !!a && !!b && b.y > a.y + 1
         readonly property real midY: b ? b.y - grid.rowSpacing / 2 : 0
         readonly property var points: !a || !b ? [] : !wraps
-          ? [Qt.point(a.x + a.width, a.y + hy), Qt.point(b.x - 3 * root.u, b.y + hy)]
+          ? [Qt.point(a.x + a.width, a.y + hy), Qt.point(b.x - 3, b.y + hy)]
           : [Qt.point(a.x + a.width, a.y + hy), Qt.point(a.x + a.width + grid.columnSpacing / 2, a.y + hy),
              Qt.point(a.x + a.width + grid.columnSpacing / 2, midY), Qt.point(b.x - grid.columnSpacing / 2, midY),
-             Qt.point(b.x - grid.columnSpacing / 2, b.y + hy), Qt.point(b.x - 3 * root.u, b.y + hy)]
+             Qt.point(b.x - grid.columnSpacing / 2, b.y + hy), Qt.point(b.x - 3, b.y + hy)]
         readonly property bool pending: !!b && b.node.status === "pending"
         readonly property color ink: Qt.rgba(Theme.fg.r, Theme.fg.g, Theme.fg.b, pending ? 0.14 : 0.28)
         function rounded(pts, r) {
@@ -432,21 +397,21 @@ FocusScope {
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
           strokeColor: edge.ink
-          strokeWidth: 1.25 * root.u
+          strokeWidth: 1.25
           fillColor: "transparent"
           capStyle: ShapePath.RoundCap
           joinStyle: ShapePath.RoundJoin
-          PathSvg { path: edge.rounded(edge.points, 12 * root.u) }
+          PathSvg { path: edge.rounded(edge.points, 12) }
         }
         ShapePath {
           strokeColor: edge.ink
-          strokeWidth: 1.25 * root.u
+          strokeWidth: 1.25
           fillColor: "transparent"
           capStyle: ShapePath.RoundCap
           joinStyle: ShapePath.RoundJoin
           PathPolyline {
-            path: edge.b ? [Qt.point(edge.b.x - 8 * root.u, edge.b.y + edge.hy - 4 * root.u), Qt.point(edge.b.x - 3 * root.u, edge.b.y + edge.hy),
-                            Qt.point(edge.b.x - 8 * root.u, edge.b.y + edge.hy + 4 * root.u)] : []
+            path: edge.b ? [Qt.point(edge.b.x - 8, edge.b.y + edge.hy - 4), Qt.point(edge.b.x - 3, edge.b.y + edge.hy),
+                            Qt.point(edge.b.x - 8, edge.b.y + edge.hy + 4)] : []
           }
         }
       }
@@ -455,14 +420,12 @@ FocusScope {
     Grid {
       id: grid
       columns: root.cols
-      columnSpacing: root.gap * root.u
-      rowSpacing: root.gap * 0.8 * root.u
+      columnSpacing: root.gap
+      rowSpacing: root.gap * 0.8
       move: Transition {
-        enabled: !root.settling
         NumberAnimation { properties: "x,y"; duration: 260; easing.type: Easing.OutCubic }
       }
       add: Transition {
-        enabled: !root.settling
         NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
         NumberAnimation { property: "scale"; from: 0.94; to: 1; duration: 320; easing.type: Easing.OutCubic }
       }
@@ -472,9 +435,7 @@ FocusScope {
         delegate: PlanMapNode {
           required property int index
           node: root.nodes[index] || ({ kind: "step", title: "", status: "pending", detail: [], files: [] })
-          u: root.u
           nodeWidth: root.nodeW
-          showFiles: root.showFiles
           expanded: !!root.expanded[index]
           selected: root.cursor === index && root.activeFocus
           onTapped: { root.cursor = index; root.follow = false; root.forceActiveFocus(); root.toggleDetail(index) }
@@ -487,37 +448,18 @@ FocusScope {
       readonly property int index: root.nodes.length - 1
       visible: root.hasOutside
       x: (grid.width - width) / 2
-      y: grid.height + root.gap * 1.1 * root.u
+      y: grid.height + root.gap * 1.1
       node: root.hasOutside ? root.nodes[index] : ({ kind: "outside", title: "", status: "outside", detail: [], files: [] })
-      u: root.u
-      nodeWidth: Math.min(grid.width / root.u, root.nodeW * 2 + root.gap)
-      showFiles: root.showFiles
+      nodeWidth: Math.min(grid.width, root.nodeW * 2 + root.gap)
       expanded: !!root.expanded[index]
       selected: root.cursor === index && root.activeFocus
       opacity: visible ? 1 : 0
-      Behavior on y { enabled: !root.settling; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+      Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
       onTapped: { root.cursor = index; root.follow = false; root.forceActiveFocus(); root.toggleDetail(index) }
       onFileTapped: path => root.fileRequested(root.sid, path, 0)
     }
   }
 
-  Item {
-    id: freeze
-    property real fx
-    property real fy
-    anchors.fill: parent
-    opacity: 0
-    visible: opacity > 0
-    Rectangle { anchors.fill: parent; color: root.ground }
-    ShaderEffectSource {
-      id: shot
-      sourceItem: world
-      live: false
-      x: world.x - freeze.fx; y: world.y - freeze.fy
-      width: root.width; height: root.height
-      textureSize: Qt.size(Math.ceil(root.width * Screen.devicePixelRatio), Math.ceil(root.height * Screen.devicePixelRatio))
-    }
-  }
   Rectangle {
     anchors { left: parent.left; right: parent.right; top: parent.top }
     height: header.height + 40

@@ -8,6 +8,7 @@ ShellRoot {
   property int phase: 0
   property bool failed: false
   property point expect
+  property size layout
   function fail(message) { failed = true; throw new Error(message) }
   QtObject {
     id: fake
@@ -69,10 +70,12 @@ ShellRoot {
         if (Math.abs(settled - test.expect.y) > 0.5) test.fail("the view should settle on the scrolled position: " + settled + " vs " + test.expect.y)
         var card = map.nodeItem(1), p = card.mapToItem(map, 0, 0)
         test.expect = Qt.point(300 + (p.x - 300) * 1.5, 200 + (p.y - 200) * 1.5)
+        test.layout = Qt.size(card.width, card.height)
         map.zoomAt(300, 200, 1.5)
       } else if (test.phase === 10) {
         var c = map.nodeItem(1), q = c.mapToItem(map, 0, 0)
-        if (map.u !== map.zoom) test.fail("layout should commit to the new zoom once it settles")
+        if (c.width !== test.layout.width || c.height !== test.layout.height)
+          test.fail("zoom should scale the map like a vector drawing, never re-lay it out: " + test.layout + " became " + c.width + "x" + c.height)
         if (Math.abs(q.x - test.expect.x) > 2 || Math.abs(q.y - test.expect.y) > 2)
           test.fail("zoom should stay anchored where it happened: expected " + test.expect + " got " + q)
       } else if (test.phase === 11) {
