@@ -170,7 +170,7 @@ FocusScope {
     zoom = z
   }
   property bool userTouched: false
-  function userMoved() { follow = false; userTouched = true; stopMotion() }
+  function userMoved() { follow = false; userTouched = true; stopMotion(); unfreeze.stop(); freeze.opacity = 0 }
   function home() {
     if (!grid.width) return
     var w = world.width / u, z = _clampZoom(Math.min(1, (width - 64) / w))
@@ -265,11 +265,30 @@ FocusScope {
     onTriggered: {
       if (glide.running || pinch.active) { restart(); return }
       if (Math.abs(root.u - root.zoom) < 0.001) return
+      var s = root.zoom / root.u
+      shot.sourceRect = Qt.rect(-world.x / s, -world.y / s, root.width / s, root.height / s)
+      freeze.fx = world.x; freeze.fy = world.y
+      unfreeze.stop()
+      freeze.opacity = 0.01
+      shot.scheduleUpdate()
+      commit.restart()
+    }
+  }
+  // Re-laying text out at the new zoom shifts it slightly; fade from a frozen frame so it never pops.
+  // A hidden ShaderEffectSource never captures, hence the 1% opacity while it grabs.
+  Timer {
+    id: commit
+    interval: 34
+    onTriggered: {
+      unfreeze.stop()
+      freeze.opacity = 1
       root.settling = true
       root.u = root.zoom
       unsettle.restart()
+      unfreeze.start()
     }
   }
+  NumberAnimation { id: unfreeze; target: freeze; property: "opacity"; to: 0; duration: 160; easing.type: Easing.OutCubic }
   Timer { id: unsettle; interval: 60; onTriggered: root.settling = false }
 
   Rectangle { anchors.fill: parent; color: root.ground }
@@ -466,6 +485,23 @@ FocusScope {
     }
   }
 
+  Item {
+    id: freeze
+    property real fx
+    property real fy
+    anchors.fill: parent
+    opacity: 0
+    visible: opacity > 0
+    Rectangle { anchors.fill: parent; color: root.ground }
+    ShaderEffectSource {
+      id: shot
+      sourceItem: world
+      live: false
+      x: world.x - freeze.fx; y: world.y - freeze.fy
+      width: root.width; height: root.height
+      textureSize: Qt.size(Math.ceil(root.width * Screen.devicePixelRatio), Math.ceil(root.height * Screen.devicePixelRatio))
+    }
+  }
   Rectangle {
     anchors { left: parent.left; right: parent.right; top: parent.top }
     height: header.height + 40
