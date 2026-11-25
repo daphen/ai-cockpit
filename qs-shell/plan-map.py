@@ -96,6 +96,10 @@ def records(value, key):
     return out
 
 
+def lines(value):
+    return [v.strip() for v in (value if isinstance(value, list) else [value] if isinstance(value, str) else []) if isinstance(v, str) and v.strip()]
+
+
 def same_step(a, b):
     x, y = (re.sub(r'[^a-z0-9]+', ' ', t.lower()).strip() for t in (a, b))
     return bool(x and y) and ((x + ' ').startswith(y + ' ') or (y + ' ').startswith(x + ' '))
@@ -126,12 +130,22 @@ def build(dirs, key):
         raise Stale(progress.name + ' is unreadable (mid-save?)')
     if not isinstance(state, dict):
         raise Stale(progress.name + ' is not an object')
-    heading = text.split('\n', 1)[0]
-    title = re.sub(r'^#\s+(\S+\s+[—-]\s+)?', '', heading).strip() if heading.startswith('# ') else key
-    goal = goal_of(section(text, 'The shape'))
-    steps = steps_of(section(text, 'The flow'))
     flow = records(state.get('flow'), 'step')
     status_of = {p['file']: str(p.get('status') or 'pending') for p in records(state.get('planned'), 'file')}
+    explicit = isinstance(state.get('goal'), str) or any('detail' in f or 'builds_on' in f for f in flow)
+    heading = text.split('\n', 1)[0]
+    title = re.sub(r'^#\s+(\S+\s+[—-]\s+)?', '', heading).strip() if heading.startswith('# ') else key
+    if explicit:
+        title = str(state.get('title') or title)
+        goal = str(state.get('goal') or '')
+        steps = []
+        for entry in flow:
+            steps += [dict(title=t, planned=False, notes=[], detail=[]) for t in lines(entry.get('builds_on'))]
+            steps.append(dict(title=entry['step'], planned=True, notes=[], detail=lines(entry.get('detail'))))
+        steps += [dict(title=t, planned=False, notes=[], detail=[]) for t in lines(flow[-1].get('then') if flow else [])]
+    else:
+        goal = goal_of(section(text, 'The shape'))
+        steps = steps_of(section(text, 'The flow'))
 
     def resolve(note):
         if note in status_of:

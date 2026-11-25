@@ -55,6 +55,15 @@ doc = run()
 expect('malformed entries are skipped', cards(doc)[1:3], [('Fetch data', 'pending', ['a.go']), ('Store data', 'done', ['b.go'])])
 expect('bare-string files and extras', ([l['path'] for l in doc.get('loose', [])], [o['path'] for o in doc.get('outside', [])]), ([], ['x.go']))
 
+progress(dict(title='Show saved drafts', goal='Drafts survive a reload.', flow=[
+    dict(step='Save the draft', status='done', files=['s.go'], detail=['keeps what you typed'], builds_on=['You type in the editor']),
+    dict(step='Load it back', status='active', files=['l.go'], then=['The editor shows it'])]))
+doc = run()
+expect('an explicit map ignores the plan prose', (doc.get('title'), doc.get('goal'), cards(doc)),
+       ('Show saved drafts', 'Drafts survive a reload.', [('You type in the editor', 'context', []), ('Save the draft', 'done', ['s.go']),
+        ('Load it back', 'active', ['l.go']), ('The editor shows it', 'context', [])]))
+expect('explicit detail', [s['detail'] for s in doc['steps']], [[], ['keeps what you typed'], [], []])
+
 progress('[1, 2]')
 expect('non-object progress is stale', run().get('stale'), True)
 
