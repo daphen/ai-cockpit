@@ -18,115 +18,121 @@ Item {
   readonly property bool active: status === "active"
   readonly property bool pending: status === "pending"
   readonly property bool outside: node.kind === "outside" && status === "outside"
-  readonly property real pad: (context ? 12 : 16) * u
-  readonly property color accent: Theme.cursor
-  readonly property var changeStyle: ({ new: { text: "NEW", color: Theme.green }, changed: { text: "CHANGED", color: Theme.sky },
-                                        removed: { text: "REMOVED", color: Theme.red } })[node.change || ""] || null
+  readonly property real pad: 16 * u
+  readonly property bool light: Theme.mode === "light"
+  readonly property color muted: light ? Qt.rgba(Theme.fg_muted.r * 0.4 + Theme.fg_secondary.r * 0.6, Theme.fg_muted.g * 0.4 + Theme.fg_secondary.g * 0.6, Theme.fg_muted.b * 0.4 + Theme.fg_secondary.b * 0.6, 1) : Theme.fg_muted
+  readonly property color accent: "#C4B5FD"
+  readonly property color tone: card.outside ? Theme.yellow : card.active ? accent : status === "done" ? Theme.green : muted
+  readonly property string statusText: card.outside ? "Outside the plan" : card.context ? "Already there"
+    : ((node.number || 0) > 0 ? "Step " + node.number + " \u00b7 " : "") + (card.active ? "working" : status === "done" ? "done" : "planned")
+  readonly property var changeStyle: ({ new: { text: "new", color: Theme.green }, changed: { text: "changed", color: Theme.sky },
+                                        removed: { text: "removed", color: Theme.red } })[node.change || ""] || null
   width: nodeWidth * u
   height: body.implicitHeight + pad * 2
 
-  Rectangle {
-    id: glow
-    anchors { fill: parent; margins: -5 * card.u }
-    radius: face.radius + 5 * card.u
-    color: "transparent"
-    border.color: card.accent
-    border.width: 2 * card.u
-    visible: card.active
-    SequentialAnimation on opacity {
-      running: card.active && card.visible
-      loops: Animation.Infinite
-      NumberAnimation { from: 0.15; to: 0.6; duration: 1100; easing.type: Easing.InOutSine }
-      NumberAnimation { from: 0.6; to: 0.15; duration: 1100; easing.type: Easing.InOutSine }
-    }
-  }
-  Rectangle {
-    id: face
+  ContrastCard {
     anchors.fill: parent
-    radius: 12 * card.u
-    color: card.context || card.pending ? "transparent" : Theme.surface1
-    border.width: card.pending ? 0 : 1
-    border.color: card.active ? card.accent : card.outside ? Theme.yellow : card.context ? Theme.hairlineSoft : Theme.hairline
-    Behavior on color { ColorAnimation { duration: 260 } }
+    cardRadius: Math.round(18 * card.u)
+    elevated: !card.pending
+    bevelWidth: card.light ? 1 : 2
+    faceTop: card.light ? "#FDFDFD" : Qt.lighter(Theme.surface0, 1.25)
+    faceUpper: card.light ? "#FCFCFC" : faceTop
+    faceMid: card.light ? "#F8F8F9" : Qt.lighter(Theme.surface0, 1.2)
+    faceBottom: card.light ? "#F3F3F4" : faceMid
+    rimTop: card.light ? "#FFFFFF" : "#2B2B2B"
+    rimBottom: card.light ? "#F3F3F4" : "#222222"
+    outlineColor: card.light ? Qt.alpha(Theme.fg, 0.11) : "#282828"
+    shadowColor: card.light ? Qt.rgba(0.12, 0.15, 0.18, 0.07) : "#101010"
+    opacity: card.pending || card.context ? 0.6 : 1
   }
-  Shape {
+  LightKey {
     anchors.fill: parent
-    visible: card.pending
-    preferredRendererType: Shape.CurveRenderer
-    ShapePath {
-      strokeColor: Qt.rgba(Theme.fg.r, Theme.fg.g, Theme.fg.b, 0.38)
-      strokeWidth: 1.25 * card.u
-      fillColor: "transparent"
-      strokeStyle: ShapePath.DashLine
-      dashPattern: [4, 3]
-      PathRectangle { x: 0.5; y: 0.5; width: card.width - 1; height: card.height - 1; radius: face.radius }
-    }
+    visible: card.light
+    radius: Math.round(18 * card.u)
+    outline: Qt.alpha(Theme.fg, 0.16)
+    opacity: card.pending || card.context ? 0.6 : 1
   }
   Rectangle {
-    anchors { fill: parent; margins: -9 * card.u }
-    radius: face.radius + 9 * card.u
+    anchors.fill: parent
+    radius: Math.round(18 * card.u)
     color: "transparent"
-    border.width: 1.5 * card.u
-    border.color: Theme.fg
-    opacity: card.selected ? 0.55 : 0
-    Behavior on opacity { NumberAnimation { duration: 160 } }
+    border.width: Math.max(1, card.u)
+    border.color: card.selected ? card.muted : card.active ? Qt.alpha(card.accent, 0.5) : Qt.alpha(Theme.fg, 0.3)
+    opacity: card.selected || card.active || cardHover.hovered ? 1 : 0
+    Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 1, 0.32, 1, 1, 1] } }
   }
+  HoverHandler { id: cardHover }
   TapHandler { onTapped: card.tapped() }
 
   Column {
     id: body
     x: card.pad; y: card.pad
     width: card.width - card.pad * 2
-    spacing: 8 * card.u
+    spacing: 10 * card.u
+    opacity: card.pending || card.context ? 0.72 : 1
     Text {
       width: parent.width
       visible: (node.before || []).length > 0
-      text: "builds on  " + (node.before || []).join("  →  ")
+      text: "Builds on " + (node.before || []).join(" \u2192 ")
+      textFormat: Text.PlainText
       wrapMode: Text.Wrap
       maximumLineCount: card.expanded ? 20 : 2
       elide: Text.ElideRight
-      color: Theme.fg_muted
-      font.family: Theme.fontFamily; font.pixelSize: Math.round(11 * card.u)
+      color: card.muted
+      font { family: "Inter"; pixelSize: Math.round(12 * card.u) }
       lineHeight: 1.15
     }
-    Rectangle { width: parent.width; height: 1; color: Theme.hairlineSoft; visible: (node.before || []).length > 0 }
     Item {
       width: parent.width
-      height: Math.max(badges.height, mark.height)
-      visible: !card.context && !card.outside
-      Row {
-        id: badges
-        spacing: 8 * card.u
-        Text {
-          visible: (node.number || 0) > 0
-          text: String(node.number)
-          color: Theme.fg_muted
-          font.family: Theme.fontFamily; font.pixelSize: Math.round(11 * card.u); font.weight: 700
-        }
-        Text {
-          visible: !!card.changeStyle && !card.outside
-          text: card.changeStyle ? card.changeStyle.text : ""
-          color: card.changeStyle ? card.changeStyle.color : Theme.fg_muted
-          font.family: Theme.fontFamily; font.pixelSize: Math.round(10.5 * card.u); font.letterSpacing: 0.8 * card.u; font.weight: 600
+      height: Math.round(22 * card.u)
+      Rectangle {
+        id: statusDot
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.round(6 * card.u); height: width; radius: width / 2
+        color: card.tone
+        Behavior on color { ColorAnimation { duration: 260 } }
+        SequentialAnimation on opacity {
+          running: card.active && card.visible
+          loops: Animation.Infinite
+          onRunningChanged: if (!running) statusDot.opacity = 1
+          NumberAnimation { to: 0.3; duration: 900; easing.type: Easing.InOutSine }
+          NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine }
         }
       }
       Text {
-        id: mark
-        anchors.right: parent.right
-        text: card.status === "done" ? "✓" : card.active ? "working" : card.pending ? "planned" : ""
-        color: card.status === "done" ? Theme.green : card.active ? card.accent : Theme.fg_muted
-        font.family: Theme.fontFamily; font.pixelSize: Math.round((card.status === "done" ? 13 : 10.5) * card.u); font.weight: 600
-        font.letterSpacing: card.status === "done" ? 0 : 0.6 * card.u
+        anchors { left: parent.left; leftMargin: Math.round(15 * card.u); right: chip.left; rightMargin: 8 * card.u; verticalCenter: parent.verticalCenter }
+        text: card.statusText
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        color: card.tone
+        font { family: Theme.fontFamily; pixelSize: Math.round(13 * card.u); weight: 600 }
         Behavior on color { ColorAnimation { duration: 260 } }
+      }
+      Rectangle {
+        id: chip
+        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+        visible: !!card.changeStyle && !card.outside
+        width: visible ? chipLabel.implicitWidth + 16 * card.u : 0
+        height: parent.height
+        radius: Math.round(6 * card.u)
+        color: card.changeStyle ? Qt.alpha(card.changeStyle.color, 0.10) : "transparent"
+        Text {
+          id: chipLabel
+          anchors.centerIn: parent
+          text: card.changeStyle ? card.changeStyle.text : ""
+          color: card.changeStyle ? card.changeStyle.color : card.muted
+          font { family: Theme.fontFamily; pixelSize: Math.round(12 * card.u) }
+        }
       }
     }
     Text {
       width: parent.width
-      text: card.context ? "already there · " + String(node.title || "") : String(node.title || "")
+      visible: text !== "" && text !== card.statusText
+      text: String(node.title || "")
+      textFormat: Text.PlainText
       wrapMode: Text.Wrap
-      color: card.context ? Theme.fg_muted : card.outside ? Theme.yellow : Theme.fg
-      font.family: Theme.fontFamily; font.weight: card.context ? 400 : 600
-      font.pixelSize: Math.round((card.context ? 12 : card.showFiles ? 15 : 20) * card.u)
+      color: Theme.fg
+      font { family: Theme.fontFamily; weight: 650; pixelSize: Math.round((card.showFiles ? 16 : 21) * card.u) }
       lineHeight: 1.15
     }
     Column {
@@ -138,24 +144,27 @@ Item {
         Text {
           required property string modelData
           width: parent.width
-          text: "· " + modelData
+          text: "\u00b7 " + modelData
+          textFormat: Text.PlainText
           wrapMode: Text.Wrap
-          color: Theme.fg_secondary
-          font.family: Theme.fontFamily; font.pixelSize: Math.round(12 * card.u)
+          color: Theme.fg
+          opacity: 0.72
+          font { family: "Inter"; pixelSize: Math.round(13 * card.u) }
           lineHeight: 1.2
         }
       }
     }
     Rectangle {
-      width: parent.width; height: 1
-      color: Theme.hairlineSoft
-      visible: files.visible
-    }
+      width: parent.width
+      height: files.height + 16 * card.u
+      visible: card.showFiles && (card.node.files || []).length > 0
+      radius: Math.round(10 * card.u)
+      color: Qt.alpha(Theme.fg, 0.035)
     Column {
       id: files
-      width: parent.width
-      visible: card.showFiles && (node.files || []).length > 0
-      spacing: 4 * card.u
+      x: 10 * card.u; y: 8 * card.u
+      width: parent.width - 20 * card.u
+      spacing: 2 * card.u
       Repeater {
         model: CountModel { size: (card.node.files || []).length }
         delegate: Item {
@@ -206,7 +215,7 @@ Item {
               width: Math.min(implicitWidth, line.width - x - stats.width - 8 * card.u)
               text: row.label ? row.path : row.base
               elide: Text.ElideMiddle
-              color: row.real ? Theme.fg : Theme.fg_muted
+              color: row.real ? Theme.fg : card.muted
               font.family: Theme.fontFamily; font.pixelSize: Math.round(12 * card.u); font.italic: row.label
             }
             Text {
@@ -214,7 +223,7 @@ Item {
               visible: !row.label && row.folder !== "" && width >= implicitWidth
               text: row.folder
               elide: Text.ElideRight
-              color: Theme.fg_muted
+              color: card.muted
               font.family: Theme.fontFamily; font.pixelSize: Math.round(11 * card.u)
             }
             Row {
@@ -250,9 +259,18 @@ Item {
             wrapMode: Text.Wrap
             maximumLineCount: card.expanded ? 12 : 3
             elide: Text.ElideRight
-            color: Theme.fg_secondary
-            font.family: Theme.fontFamily; font.pixelSize: Math.round(11.5 * card.u)
+            color: Theme.fg
+            opacity: 0.72
+            textFormat: Text.PlainText
+            font { family: "Inter"; pixelSize: Math.round(12 * card.u) }
             lineHeight: 1.2
+          }
+          Rectangle {
+            z: -1
+            anchors { fill: parent; leftMargin: -6 * card.u; rightMargin: -6 * card.u }
+            radius: Math.round(6 * card.u)
+            color: Theme.hairline
+            visible: hover.hovered && !row.label
           }
           TapHandler { enabled: !row.label; onTapped: card.fileTapped(row.path) }
           HoverHandler { id: hover; cursorShape: row.label ? Qt.ArrowCursor : Qt.PointingHandCursor }
@@ -260,16 +278,17 @@ Item {
         }
       }
     }
-    Rectangle { width: parent.width; height: 1; color: Theme.hairlineSoft; visible: (node.after || []).length > 0 }
+    }
     Text {
       width: parent.width
       visible: (node.after || []).length > 0
-      text: "then, already there  " + (node.after || []).join("  →  ")
+      text: "Then, already there: " + (node.after || []).join(" \u2192 ")
+      textFormat: Text.PlainText
       wrapMode: Text.Wrap
       maximumLineCount: card.expanded ? 20 : 2
       elide: Text.ElideRight
-      color: Theme.fg_muted
-      font.family: Theme.fontFamily; font.pixelSize: Math.round(11 * card.u)
+      color: card.muted
+      font { family: "Inter"; pixelSize: Math.round(12 * card.u) }
       lineHeight: 1.15
     }
   }

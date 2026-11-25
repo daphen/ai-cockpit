@@ -147,6 +147,9 @@ FocusScope {
   property real u: 1
   property real sx: 48
   property real sy: topRoom
+  property bool springing: false
+  onCamXChanged: springing = true
+  onCamYChanged: springing = true
   property real svx: 0
   property real svy: 0
   property bool follow: true
@@ -244,7 +247,7 @@ FocusScope {
   }
   // The newtab canvas camera: inputs move camX/camY, and the view springs after them.
   FrameAnimation {
-    running: !glide.running && (Math.abs(root.camX - root.sx) + Math.abs(root.camY - root.sy) > 0.05 || Math.abs(root.svx) + Math.abs(root.svy) > 0.5)
+    running: root.springing && !glide.running
     onTriggered: {
       var left = Math.min(frameTime, 0.05), h = 1 / 240
       while (left > 0) {
@@ -255,8 +258,10 @@ FocusScope {
         root.sy += root.svy * dt
         left -= dt
       }
+      if (Math.abs(root.camX - root.sx) + Math.abs(root.camY - root.sy) < 0.05 && Math.abs(root.svx) + Math.abs(root.svy) < 0.5) {
+        root.sx = root.camX; root.sy = root.camY; root.svx = 0; root.svy = 0; root.springing = false
+      }
     }
-    onRunningChanged: if (!running) { root.sx = root.camX; root.sy = root.camY; root.svx = 0; root.svy = 0 }
   }
   onZoomChanged: settle.restart()
   Timer {
@@ -401,7 +406,7 @@ FocusScope {
         required property int index
         readonly property Item a: { nodeRepeater.count; return root.nodeItem(index) }
         readonly property Item b: { nodeRepeater.count; return root.nodeItem(index + 1) }
-        readonly property real hy: 30 * root.u
+        readonly property real hy: 27 * root.u
         readonly property bool wraps: !!a && !!b && b.y > a.y + 1
         readonly property real midY: b ? b.y - grid.rowSpacing / 2 : 0
         readonly property var points: !a || !b ? [] : !wraps
@@ -410,27 +415,38 @@ FocusScope {
              Qt.point(a.x + a.width + grid.columnSpacing / 2, midY), Qt.point(b.x - grid.columnSpacing / 2, midY),
              Qt.point(b.x - grid.columnSpacing / 2, b.y + hy), Qt.point(b.x - 3 * root.u, b.y + hy)]
         readonly property bool pending: !!b && b.node.status === "pending"
-        readonly property color ink: Qt.rgba(Theme.fg.r, Theme.fg.g, Theme.fg.b, wraps ? 0.16 : pending ? 0.24 : 0.42)
+        readonly property color ink: Qt.rgba(Theme.fg.r, Theme.fg.g, Theme.fg.b, pending ? 0.14 : 0.28)
+        function rounded(pts, r) {
+          if (pts.length < 2) return ""
+          var d = "M " + pts[0].x + " " + pts[0].y
+          for (var i = 1; i < pts.length - 1; i++) {
+            var p0 = pts[i - 1], p1 = pts[i], p2 = pts[i + 1]
+            var l1 = Math.hypot(p1.x - p0.x, p1.y - p0.y), l2 = Math.hypot(p2.x - p1.x, p2.y - p1.y)
+            var k = Math.min(r, l1 / 2, l2 / 2)
+            d += " L " + (p1.x - (p1.x - p0.x) / l1 * k) + " " + (p1.y - (p1.y - p0.y) / l1 * k)
+              + " Q " + p1.x + " " + p1.y + " " + (p1.x + (p2.x - p1.x) / l2 * k) + " " + (p1.y + (p2.y - p1.y) / l2 * k)
+          }
+          return d + " L " + pts[pts.length - 1].x + " " + pts[pts.length - 1].y
+        }
         anchors.fill: parent
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
           strokeColor: edge.ink
-          strokeWidth: (edge.wraps ? 1 : 1.5) * root.u
+          strokeWidth: 1.25 * root.u
           fillColor: "transparent"
+          capStyle: ShapePath.RoundCap
           joinStyle: ShapePath.RoundJoin
-          strokeStyle: edge.pending ? ShapePath.DashLine : ShapePath.SolidLine
-          dashPattern: [3, 3]
-          PathPolyline { path: edge.points }
+          PathSvg { path: edge.rounded(edge.points, 12 * root.u) }
         }
         ShapePath {
           strokeColor: edge.ink
-          strokeWidth: 1.5 * root.u
+          strokeWidth: 1.25 * root.u
           fillColor: "transparent"
           capStyle: ShapePath.RoundCap
           joinStyle: ShapePath.RoundJoin
           PathPolyline {
-            path: edge.b ? [Qt.point(edge.b.x - 9 * root.u, edge.b.y + edge.hy - 5 * root.u), Qt.point(edge.b.x - 3 * root.u, edge.b.y + edge.hy),
-                            Qt.point(edge.b.x - 9 * root.u, edge.b.y + edge.hy + 5 * root.u)] : []
+            path: edge.b ? [Qt.point(edge.b.x - 8 * root.u, edge.b.y + edge.hy - 4 * root.u), Qt.point(edge.b.x - 3 * root.u, edge.b.y + edge.hy),
+                            Qt.point(edge.b.x - 8 * root.u, edge.b.y + edge.hy + 4 * root.u)] : []
           }
         }
       }
