@@ -57,10 +57,16 @@ ShellRoot {
       } else if (test.phase === 7) {
         if (map.nodes[0].status !== "done" || map.nodes[1].status !== "active") test.fail("progress changes should update the map live: " + map.nodes.map(n => n.status).join())
         if (map.activeIndex !== 1 || map.cursor !== 1) test.fail("following should move the cursor to the working step")
-        var y0 = map.camY
+        var y0 = map.camY, shown0 = map.nodeItem(1).mapToItem(map, 0, 0).y
         map.wheel({ angleDelta: Qt.point(0, -40), pixelDelta: Qt.point(0, -2), modifiers: 0 }, true)
         if (Math.abs(map.camY - y0 + 48) > 0.5) test.fail("trackpad scroll should follow angleDelta, not the junk pixelDelta: moved " + (map.camY - y0))
         if (map.follow) test.fail("scrolling should stop the camera following")
+        var shown = map.nodeItem(1).mapToItem(map, 0, 0).y
+        if (Math.abs(shown - shown0) > 1) test.fail("the view should ease after a scroll, not jump: moved " + (shown - shown0) + " in the same frame")
+        test.expect = Qt.point(0, shown0 - 48)
+      } else if (test.phase === 9) {
+        var settled = map.nodeItem(1).mapToItem(map, 0, 0).y
+        if (Math.abs(settled - test.expect.y) > 0.5) test.fail("the view should settle on the scrolled position: " + settled + " vs " + test.expect.y)
         var card = map.nodeItem(1), p = card.mapToItem(map, 0, 0)
         test.expect = Qt.point(300 + (p.x - 300) * 1.5, 200 + (p.y - 200) * 1.5)
         map.zoomAt(300, 200, 1.5)

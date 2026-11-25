@@ -145,15 +145,17 @@ FocusScope {
   property real camY: topRoom
   property real zoom: 1
   property real u: 1
-  property real vx: 0
-  property real vy: 0
+  property real sx: 48
+  property real sy: topRoom
+  property real svx: 0
+  property real svy: 0
   property bool follow: true
   property int cursor: 0
   property var expanded: ({})
   property bool settling: false
 
   function _clampZoom(z) { return Math.max(minZoom, Math.min(maxZoom, z)) }
-  function stopMotion() { glide.stop(); vx = 0; vy = 0 }
+  function stopMotion() { glide.stop() }
   function panBy(dx, dy) {
     var w = world.width * zoom / u, h = world.height * zoom / u, keep = 160
     camX = Math.max(keep - w, Math.min(width - keep, camX + dx))
@@ -163,6 +165,8 @@ FocusScope {
     var z = _clampZoom(zoom * factor)
     camX = px - (px - camX) * z / zoom
     camY = py - (py - camY) * z / zoom
+    sx = px - (px - sx) * z / zoom
+    sy = py - (py - sy) * z / zoom
     zoom = z
   }
   property bool userTouched: false
@@ -183,6 +187,7 @@ FocusScope {
   onTopRoomChanged: rehomeSoon.restart()
   function glideTo(x, y, z) {
     glide.stop()
+    if (Math.abs(z - zoom) < 0.001) { camX = x; camY = y; return }
     gx.to = x; gy.to = y; gz.to = z
     glide.start()
   }
@@ -232,17 +237,26 @@ FocusScope {
 
   ParallelAnimation {
     id: glide
+    onRunningChanged: if (!running) { root.sx = root.camX; root.sy = root.camY; root.svx = 0; root.svy = 0 }
     NumberAnimation { id: gx; target: root; property: "camX"; duration: 340; easing.type: Easing.OutCubic }
     NumberAnimation { id: gy; target: root; property: "camY"; duration: 340; easing.type: Easing.OutCubic }
     NumberAnimation { id: gz; target: root; property: "zoom"; duration: 340; easing.type: Easing.OutCubic }
   }
+  // The newtab canvas camera: inputs move camX/camY, and the view springs after them.
   FrameAnimation {
-    running: Math.abs(root.vx) + Math.abs(root.vy) > 4
+    running: !glide.running && (Math.abs(root.camX - root.sx) + Math.abs(root.camY - root.sy) > 0.05 || Math.abs(root.svx) + Math.abs(root.svy) > 0.5)
     onTriggered: {
-      var dt = Math.min(frameTime, 0.05), keep = Math.pow(0.0035, dt)
-      root.panBy(root.vx * dt, root.vy * dt)
-      root.vx *= keep; root.vy *= keep
+      var left = Math.min(frameTime, 0.05), h = 1 / 240
+      while (left > 0) {
+        var dt = Math.min(h, left)
+        root.svx += (200 * (root.camX - root.sx) - 30 * root.svx) * dt
+        root.svy += (200 * (root.camY - root.sy) - 30 * root.svy) * dt
+        root.sx += root.svx * dt
+        root.sy += root.svy * dt
+        left -= dt
+      }
     }
+    onRunningChanged: if (!running) { root.sx = root.camX; root.sy = root.camY; root.svx = 0; root.svy = 0 }
   }
   onZoomChanged: settle.restart()
   Timer {
@@ -268,11 +282,11 @@ FocusScope {
     property vector2d last
     onActiveChanged: {
       if (active) { root.userMoved(); last = Qt.vector2d(0, 0); root.forceActiveFocus() }
-      else { root.vx = centroid.velocity.x; root.vy = centroid.velocity.y }
     }
     onActiveTranslationChanged: {
       if (!active) return
-      root.panBy(activeTranslation.x - last.x, activeTranslation.y - last.y)
+      var gain = centroid.device.type === PointerDevice.TouchScreen ? 2 : 1
+      root.panBy((activeTranslation.x - last.x) * gain, (activeTranslation.y - last.y) * gain)
       last = activeTranslation
     }
   }
@@ -353,8 +367,8 @@ FocusScope {
 
   Item {
     id: world
-    x: root.camX
-    y: root.camY
+    x: glide.running ? root.camX : root.sx
+    y: glide.running ? root.camY : root.sy
     scale: root.zoom / root.u
     transformOrigin: Item.TopLeft
     width: grid.width
