@@ -56,6 +56,10 @@ ShellRoot {
       } else if (test.phase === 7) {
         if (map.nodes[0].status !== "done" || map.nodes[1].status !== "active") test.fail("progress changes should update the map live: " + map.nodes.map(n => n.status).join())
         if (map.activeIndex !== 1 || map.cursor !== 1) test.fail("following should move the cursor to the working step")
+        var y0 = map.camY
+        map.wheel({ angleDelta: Qt.point(0, -40), pixelDelta: Qt.point(0, -2), modifiers: 0 }, true)
+        if (Math.abs(map.camY - y0 + 48) > 0.5) test.fail("trackpad scroll should follow angleDelta, not the junk pixelDelta: moved " + (map.camY - y0))
+        if (map.follow) test.fail("scrolling should stop the camera following")
       } else if (test.phase === 8) {
         console.log("PASS: a plan becomes a live node map; edits and progress land on their steps")
       }

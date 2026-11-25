@@ -154,7 +154,11 @@ FocusScope {
 
   function _clampZoom(z) { return Math.max(minZoom, Math.min(maxZoom, z)) }
   function stopMotion() { glide.stop(); vx = 0; vy = 0 }
-  function panBy(dx, dy) { camX += dx; camY += dy }
+  function panBy(dx, dy) {
+    var w = world.width * zoom / u, h = world.height * zoom / u, keep = 160
+    camX = Math.max(keep - w, Math.min(width - keep, camX + dx))
+    camY = Math.max(topRoom + keep - h, Math.min(height - keep, camY + dy))
+  }
   function zoomAt(px, py, factor) {
     var z = _clampZoom(zoom * factor)
     camX = px - (px - camX) * z / zoom
@@ -236,8 +240,7 @@ FocusScope {
     running: Math.abs(root.vx) + Math.abs(root.vy) > 4
     onTriggered: {
       var dt = Math.min(frameTime, 0.05), keep = Math.pow(0.0035, dt)
-      root.camX += root.vx * dt
-      root.camY += root.vy * dt
+      root.panBy(root.vx * dt, root.vy * dt)
       root.vx *= keep; root.vy *= keep
     }
   }
@@ -280,18 +283,34 @@ FocusScope {
     onScaleChanged: delta => root.zoomAt(centroid.position.x, centroid.position.y, delta)
     onTranslationChanged: delta => root.panBy(delta.x, delta.y)
   }
+  function wheelStep(touchpad, angle, pixel) {
+    return touchpad ? angle * 1.2 : (pixel !== 0 ? pixel : angle / 8) * 5
+  }
+  function wheel(event, touchpad) {
+    root.userMoved()
+    if (event.modifiers & Qt.ControlModifier) {
+      var notch = touchpad ? event.angleDelta.y * 1.2 : event.angleDelta.y
+      root.zoomAt(wheelV.point.position.x, wheelV.point.position.y, Math.pow(1.0018, notch))
+      return
+    }
+    var dx = wheelStep(touchpad, event.angleDelta.x, event.pixelDelta.x)
+    var dy = wheelStep(touchpad, event.angleDelta.y, event.pixelDelta.y)
+    if (event.modifiers & Qt.ShiftModifier && dx === 0) { dx = dy; dy = 0 }
+    root.panBy(dx, dy)
+  }
   WheelHandler {
+    id: wheelV
     target: null
     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+    onWheel: event => root.wheel(event, point.device.type === PointerDevice.TouchPad)
+  }
+  WheelHandler {
+    target: null
+    orientation: Qt.Horizontal
+    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
     onWheel: event => {
-      root.userMoved()
-      if (event.modifiers & Qt.ControlModifier) {
-        root.zoomAt(point.position.x, point.position.y, Math.pow(1.0018, event.angleDelta.y))
-        return
-      }
-      var dx = event.pixelDelta.x || event.angleDelta.x / 2, dy = event.pixelDelta.y || event.angleDelta.y / 2
-      if (event.modifiers & Qt.ShiftModifier && !event.pixelDelta.x) { dx = dy; dy = 0 }
-      root.panBy(dx, dy)
+      if (event.angleDelta.y !== 0 || event.pixelDelta.y !== 0) { event.accepted = false; return }
+      root.wheel(event, point.device.type === PointerDevice.TouchPad)
     }
   }
   TapHandler {
