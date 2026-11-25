@@ -66,11 +66,18 @@ FocusScope {
     }
     var make = function(kind, title, status, detail, files) {
       return { kind: kind, title: title, status: status, detail: detail, files: files, change: root._stepChange(files),
-               number: kind === "step" ? ++number : 0 }
+               number: kind === "step" ? ++number : 0, before: [], after: [] }
     }
     if (doc.found) {
-      for (var step of doc.steps)
-        out.push(make(step.planned ? "step" : "context", step.title, step.status, step.detail, step.planned ? step.files.map(claim) : []))
+      var fold = doc.steps.some(s => s.planned), waiting = []
+      for (var step of doc.steps) {
+        if (fold && !step.planned) { waiting.push(step.title); continue }
+        var node = make(step.planned ? "step" : "context", step.title, step.status, step.detail, step.planned ? step.files.map(claim) : [])
+        node.before = waiting
+        waiting = []
+        out.push(node)
+      }
+      if (waiting.length && out.length) out[out.length - 1].after = waiting
       if (doc.loose.length) out.push(make("loose", "Also in the plan", "pending", [], doc.loose.map(claim)))
     }
     var outside = (doc.outside || []).map(claim).concat(live.map(p => root._withChange({ path: p, status: "touched" })))
@@ -132,6 +139,7 @@ FocusScope {
   readonly property real minZoom: 0.3
   readonly property real maxZoom: 2.2
   readonly property bool showFiles: zoom >= 0.55
+  readonly property bool deck: Quickshell.env("COCKPIT_DECK") === "1"
 
   property real camX: 48
   property real camY: topRoom
@@ -286,7 +294,14 @@ FocusScope {
       root.panBy(dx, dy)
     }
   }
-  TapHandler { onTapped: root.forceActiveFocus() }
+  TapHandler {
+    onTapped: root.forceActiveFocus()
+    onDoubleTapped: {
+      root.follow = false
+      root.userTouched = true
+      if (root.zoom < 0.95) root.home(); else root.overview()
+    }
+  }
 
   Keys.onPressed: event => {
     var k = event.key, shift = event.modifiers & Qt.ShiftModifier
@@ -508,8 +523,11 @@ FocusScope {
   Text {
     visible: !root.empty
     anchors { left: parent.left; bottom: parent.bottom; margins: 18 }
-    text: "hjkl step · enter details · drag or scroll to pan · ctrl+scroll or +/- zoom · 0 overview · f follow" + (root.follow ? " (on)" : "")
-    color: Theme.fg_muted; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize - 3
-    opacity: root.activeFocus ? 0.9 : 0.45
+    text: (root.deck ? "d-pad  step  ·  A  details  ·  drag or left pad  pan  ·  pinch  zoom  ·  double-tap  whole map"
+                     : "hjkl  step  ·  enter  details  ·  drag or scroll  pan  ·  ctrl+scroll or +/-  zoom  ·  0 or double-click  whole map  ·  f  follow")
+      + (!root.deck && root.follow ? " (on)" : "")
+    color: Theme.fg_secondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize - (root.deck ? 0 : 2)
+    opacity: root.activeFocus ? 0.85 : 0.5
+    Behavior on opacity { NumberAnimation { duration: 160 } }
   }
 }

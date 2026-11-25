@@ -38,23 +38,24 @@ ShellRoot {
         test.writeProgress(["active", "pending"])
       } else if (test.phase === 3) {
         var names = map.nodes.map(n => n.kind + ":" + n.title + ":" + n.status).join(" | ")
-        if (names !== "context:The client connects:context | step:Fetch unread counts:active | step:Show a badge:pending")
+        if (names !== "step:Fetch unread counts:active | step:Show a badge:pending")
           test.fail("the plan's flow did not become nodes: " + names)
-        if (map.nodes[2].files.map(f => f.path).join() !== "src/badge.tsx,src/style.css")
-          test.fail("a step's files should come from progress.json: " + JSON.stringify(map.nodes[2].files))
+        if (map.nodes[0].before.join() !== "The client connects") test.fail("existing steps should fold into the next step: " + JSON.stringify(map.nodes[0].before))
+        if (map.nodes[1].files.map(f => f.path).join() !== "src/badge.tsx,src/style.css")
+          test.fail("a step's files should come from progress.json: " + JSON.stringify(map.nodes[1].files))
         if (map.doc.goal !== "Each channel shows a count.") test.fail("the header should show the goal, not today's background: " + map.doc.goal)
-        if (map.nodes.map(n => n.number).join() !== "0,1,2") test.fail("planned steps should be numbered in reading order")
+        if (map.nodes.map(n => n.number).join() !== "1,2") test.fail("planned steps should be numbered in reading order")
         fake.feeds = { worker: [{ kind: "turn", items: [{ kind: "edit", path: test.repo + "/src/fetch.ts" }] }, { kind: "edit", path: "src/surprise.ts" }] }
         fake.feedGen++
       } else if (test.phase === 4) {
-        if (map.nodes[1].files[0].status !== "touched") test.fail("an edited planned file should light up on its step")
+        if (map.nodes[0].files[0].status !== "touched") test.fail("an edited planned file should light up on its step")
         var outside = map.nodes[map.nodes.length - 1]
         if (!map.hasOutside || map.nodeItem(map.nodes.length - 1) === map.nodeItem(map.gridCount - 1)) test.fail("outside-the-plan files should sit apart from the flow")
         if (outside.kind !== "outside" || outside.files[0].path !== "src/surprise.ts") test.fail("an unplanned edit should land outside the plan: " + JSON.stringify(outside))
         test.writeProgress(["done", "active"])
       } else if (test.phase === 7) {
-        if (map.nodes[1].status !== "done" || map.nodes[2].status !== "active") test.fail("progress changes should update the map live: " + map.nodes.map(n => n.status).join())
-        if (map.activeIndex !== 2 || map.cursor !== 2) test.fail("following should move the cursor to the working step")
+        if (map.nodes[0].status !== "done" || map.nodes[1].status !== "active") test.fail("progress changes should update the map live: " + map.nodes.map(n => n.status).join())
+        if (map.activeIndex !== 1 || map.cursor !== 1) test.fail("following should move the cursor to the working step")
       } else if (test.phase === 8) {
         console.log("PASS: a plan becomes a live node map; edits and progress land on their steps")
       }

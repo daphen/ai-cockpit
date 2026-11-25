@@ -78,6 +78,18 @@ Item {
     x: card.pad; y: card.pad
     width: card.width - card.pad * 2
     spacing: 8 * card.u
+    Text {
+      width: parent.width
+      visible: (node.before || []).length > 0
+      text: "builds on  " + (node.before || []).join("  →  ")
+      wrapMode: Text.Wrap
+      maximumLineCount: card.expanded ? 20 : 2
+      elide: Text.ElideRight
+      color: Theme.fg_muted
+      font.family: Theme.fontFamily; font.pixelSize: Math.round(11 * card.u)
+      lineHeight: 1.15
+    }
+    Rectangle { width: parent.width; height: 1; color: Theme.hairlineSoft; visible: (node.before || []).length > 0 }
     Item {
       width: parent.width
       height: Math.max(badges.height, mark.height)
@@ -247,6 +259,18 @@ Item {
           ToolTipText { visible: hover.hovered && !row.label; text: row.path }
         }
       }
+    }
+    Rectangle { width: parent.width; height: 1; color: Theme.hairlineSoft; visible: (node.after || []).length > 0 }
+    Text {
+      width: parent.width
+      visible: (node.after || []).length > 0
+      text: "then, already there  " + (node.after || []).join("  →  ")
+      wrapMode: Text.Wrap
+      maximumLineCount: card.expanded ? 20 : 2
+      elide: Text.ElideRight
+      color: Theme.fg_muted
+      font.family: Theme.fontFamily; font.pixelSize: Math.round(11 * card.u)
+      lineHeight: 1.15
     }
   }
   component ToolTipText: Rectangle {
