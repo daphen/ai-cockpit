@@ -18,7 +18,7 @@ ShellRoot {
   }
   FloatingWindow {
     visible: true; implicitWidth: 720; implicitHeight: 800
-    Rail { id: rail; anchors.fill: parent; agentd: state; scopeMode: "personal"; instanceName: "model-picker-test"; focused: true; TestEvent { id: input } }
+    Rail { id: rail; anchors.fill: parent; agentd: state; scopeMode: "personal"; instanceName: "model-picker-test"; nvimSock: "/tmp/model-picker-test-nvim.sock"; focused: true; TestEvent { id: input } }
   }
   function check(value, message) { if (!value) throw new Error(message) }
   function event(message) { state.onLine(JSON.stringify(message), 0) }
@@ -34,8 +34,10 @@ ShellRoot {
       if (test.phase === 0) { if (!state.connected) return; test.roster("openai/gpt-5.6-sol") }
       else if (test.phase === 1) {
         rail.jumpToSession("target"); rail.toggleModelPicker()
-        test.event({type:"response",command:"get_available_models",session:"target",data:{models:[{provider:"openai",id:"gpt-5.6-sol"},{provider:"openai",id:"gpt-6-astra"}]}})
+        test.event({type:"response",command:"get_available_models",session:"target",data:{models:["openai/gpt-5.6-sol","openai/gpt-6.2-sol","openai/gpt-6.1-sol","openai/gpt-6-astra","openai/gpt-5.9-astra","anthropic/claude-opus-4-8","anthropic/claude-opus-5-5","anthropic/claude-opus-5","anthropic/claude-opus-4-5-20251101","anthropic/claude-fable-5-2","anthropic/claude-fable-5","google-vertex/gemini-3.1-pro-preview","google-vertex/gemini-4-argon","google-vertex/gemini-4-neon","opencode/gemini-4-neon","anthropic/claude-sonnet-5"].map(function(s) { var i = s.indexOf("/"); return {provider:s.slice(0,i),id:s.slice(i+1)} })}})
       } else if (test.phase === 2) {
+        var shown = rail.modelEntries.map(function(m) { return m.provider + "/" + m.id }).join(",")
+        test.check(shown === "openai/gpt-6.2-sol,openai/gpt-6-astra,anthropic/claude-opus-5-5,anthropic/claude-fable-5-2,google-vertex/gemini-4-neon", "picker shows " + shown)
         var item = test.textItem(rail,"gpt-6-astra")
         test.check(item !== null, "model choice did not render")
         input.mouseClick(item, 10, item.height/2, Qt.LeftButton, Qt.NoModifier, 0)
@@ -56,7 +58,7 @@ ShellRoot {
         test.allowSend = false; rail.toggleModelPicker(); rail.chooseModel(0)
       } else if (test.phase === 6) {
         test.check(rail.modelOpen && test.textItem(rail,"Model change not sent: daemon disconnected") !== null, "disconnected click failed silently")
-        console.log("PASS: actual model click, confirmed footer, success/error feedback and disconnected selection")
+        console.log("PASS: latest-per-family list, actual model click, confirmed footer, success/error feedback and disconnected selection")
         Qt.quit()
       }
       test.phase++

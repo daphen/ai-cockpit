@@ -1791,7 +1791,25 @@ Item {
   property int modelCur: 0
   function refreshModelEntries() {
     if (!agentd || !selectedRaw) { modelEntries = []; modelCur = 0; return }
-    modelEntries = agentd.modelsFor(selectedRaw).filter(function(m) { return m && m.id && m.provider })
+    var all = agentd.modelsFor(selectedRaw).filter(function(m) { return m && m.id && m.provider })
+    // Gemini 4 variants are named, not numbered, so the pick is pinned.
+    var families = [["openai", /^gpt-(\d+(?:\.\d+)?)-sol$/], ["openai", /^gpt-(\d+(?:\.\d+)?)-astra$/],
+                    ["anthropic", /^claude-opus-(\d+(?:-\d+)?)$/], ["anthropic", /^claude-fable-(\d+(?:-\d+)?)$/],
+                    ["google-vertex", /^gemini-4-(neon)$/]]
+    function newer(a, b) {
+      var x = a.split(/[.-]/).map(Number), y = b.split(/[.-]/).map(Number)
+      for (var i = 0; i < Math.max(x.length, y.length); i++)
+        if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0)
+      return false
+    }
+    modelEntries = families.map(function(f) {
+      var best = null, bestVersion = ""
+      all.forEach(function(m) {
+        var hit = String(m.provider) === f[0] && f[1].exec(String(m.id))
+        if (hit && (!best || newer(hit[1], bestVersion))) { best = m; bestVersion = hit[1] }
+      })
+      return best
+    }).filter(Boolean)
     modelCur = Math.max(0, modelEntries.findIndex(function(m) {
       return String(m.provider) + "/" + String(m.id) === selectedModelId
         || String(m.id) === selectedModelId
