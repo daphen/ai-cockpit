@@ -18,6 +18,7 @@ FocusScope {
   clip: true
 
   property var doc: ({ found: false })
+  property string problem: ""
   property bool loaded: false
 
   readonly property string touchedKey: {
@@ -111,11 +112,18 @@ FocusScope {
     id: runner
     stdout: StdioCollector {
       onStreamFinished: {
-        try { root.doc = JSON.parse(text) } catch (_) {}
+        var next = null
+        try { next = JSON.parse(text) } catch (_) {}
+        root.problem = !next ? "couldn't read the map" : next.error || ""
+        if (next && !next.stale) root.doc = next
         root.loaded = true
       }
     }
-    onExited: (code, status) => { if (code !== 0) root.loaded = true }
+    onExited: (code, status) => {
+      if (code === 0) return
+      root.problem = "couldn't read the map"
+      root.loaded = true
+    }
   }
   Component.onCompleted: refresh()
   Repeater {
@@ -487,6 +495,12 @@ FocusScope {
         text: root.doneSteps + " of " + root.totalSteps + " steps"
         color: Theme.fg_muted; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize - 1
       }
+      Text {
+        anchors.baseline: parent.children[0].baseline
+        visible: root.problem !== ""
+        text: "out of date: " + root.problem
+        color: Theme.yellow; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize - 1
+      }
     }
     Text {
       width: parent.width
@@ -506,7 +520,8 @@ FocusScope {
     spacing: 14
     Text {
       anchors.horizontalCenter: parent.horizontalCenter
-      text: root.plan ? "Couldn't find the plan \"" + root.plan + "\" yet" : "This session has no plan and hasn't changed any files"
+      text: root.problem ? "Map unavailable: " + root.problem
+        : root.plan ? "Couldn't find the plan \"" + root.plan + "\" yet" : "This session has no plan and hasn't changed any files"
       color: Theme.fg_muted; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize
     }
     Text {
