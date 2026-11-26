@@ -17,128 +17,21 @@ FocusScope {
   signal sessionRequested(string sid)
   clip: true
 
-  property var doc: ({ found: false })
-  property string problem: ""
-  property bool loaded: false
-
-  readonly property string touchedKey: {
-    if (!agentd || !sid) return ""
-    agentd.feedGen
-    var seen = {}, order = []
-    var add = function(item) {
-      if (item.kind !== "edit" || item.failed || !item.path || !agentd._isCodeEdit(String(item.path))) return
-      var path = String(item.path)
-      if (cwd && path.indexOf(cwd + "/") === 0) path = path.slice(cwd.length + 1)
-      if (!seen[path]) { seen[path] = true; order.push(path) }
-    }
-    for (var item of agentd.feeds[sid] || []) {
-      add(item)
-      if (item.kind === "turn") for (var inner of item.items || []) add(inner)
-    }
-    return order.join("\n")
-  }
-  readonly property var touched: touchedKey ? touchedKey.split("\n") : []
-
-  function _same(a, b) { return a === b || a.endsWith("/" + b) || b.endsWith("/" + a) }
-  function _changeOf(path) {
-    var changes = doc.changes || {}
-    if (changes[path]) return changes[path]
-    for (var key in changes) if (_same(key, path)) return changes[key]
-    return null
-  }
-  function _withChange(file) {
-    var change = file.status === "label" ? null : _changeOf(file.path)
-    return change ? Object.assign({}, file, { change: change }) : file
-  }
-  function _stepChange(files) {
-    var kinds = files.filter(f => f.change).map(f => f.change.kind)
-    if (!kinds.length) return ""
-    if (kinds.every(k => k === "A")) return "new"
-    if (kinds.every(k => k === "D")) return "removed"
-    return "changed"
-  }
-  readonly property var nodes: {
-    var out = [], live = touched.slice(), number = 0
-    var claim = function(file) {
-      var hit = live.findIndex(p => root._same(p, file.path))
-      if (hit < 0) return root._withChange(file)
-      live.splice(hit, 1)
-      return root._withChange(Object.assign({}, file, { status: file.status === "done" ? "done" : "touched" }))
-    }
-    var make = function(kind, title, status, detail, files) {
-      return { kind: kind, title: title, status: status, detail: detail, files: files, change: root._stepChange(files),
-               number: kind === "step" ? ++number : 0, before: [], after: [] }
-    }
-    if (doc.found) {
-      var fold = doc.steps.some(s => s.planned), waiting = []
-      for (var step of doc.steps) {
-        if (fold && !step.planned) { waiting.push(step.title); continue }
-        var node = make(step.planned ? "step" : "context", step.title, step.status, step.detail, step.planned ? step.files.map(claim) : [])
-        node.before = waiting
-        waiting = []
-        out.push(node)
-      }
-      if (waiting.length && out.length) out[out.length - 1].after = waiting
-      if (doc.loose.length) out.push(make("loose", "Also in the plan", "pending", [], doc.loose.map(claim)))
-    }
-    var outside = (doc.outside || []).map(claim).concat(live.map(p => root._withChange({ path: p, status: "touched" })))
-    if (outside.length) out.push(make("outside", doc.found ? "Outside the plan" : "Changed in this session",
-      doc.found ? "outside" : (agentd && agentd.isBusy(sid) ? "active" : "done"), [], outside))
-    return out
-  }
-  readonly property bool hasOutside: nodes.length > 0 && nodes[nodes.length - 1].kind === "outside"
-  readonly property int gridCount: nodes.length - (hasOutside ? 1 : 0)
+  property bool orchestrator: false
   readonly property var mapped: !agentd ? [] : agentd.sessions.filter(s => s.plan && s.name !== sid && s.id !== sid)
-  readonly property bool empty: loaded && !nodes.length
-  readonly property int flowCount: nodes.filter(n => n.kind === "step" || n.kind === "context").length
-  readonly property int activeIndex: nodes.findIndex(n => n.status === "active")
-  readonly property int doneSteps: nodes.filter(n => n.kind === "step" && n.status === "done").length
-  readonly property int totalSteps: nodes.filter(n => n.kind === "step").length
-
-  readonly property string vaultDir: Quickshell.env("HOME") + "/personal/notes/storage/plans/"
-  function refresh() { reload.restart() }
-  Timer {
-    id: reload
-    interval: 150
-    onTriggered: {
-      if (!root.cwd) { root.loaded = true; return }
-      if (runner.running) { restart(); return }
-      runner.command = ["python3", Qt.resolvedUrl("plan-map.py").toString().replace(/^file:\/\//, ""),
-        JSON.stringify({ cwd: root.cwd, plan: root.plan, remote: root.remote })]
-      runner.running = true
-    }
-  }
-  Process {
-    id: runner
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var next = null
-        try { next = JSON.parse(text) } catch (_) {}
-        root.problem = !next ? "couldn't read the map" : next.error || ""
-        if (next && !next.stale) root.doc = next
-        root.loaded = true
-      }
-    }
-    onExited: (code, status) => {
-      if (code === 0) return
-      root.problem = "couldn't read the map"
-      root.loaded = true
-    }
-  }
-  Component.onCompleted: refresh()
-  Repeater {
-    model: root.plan && !root.remote ? [root.vaultDir + root.plan, root.cwd + "/.plans/" + root.plan]
-      .reduce((all, base) => all.concat([base + ".md", base + ".progress.json"]), []) : []
-    delegate: Item {
-      required property string modelData
-      FileView { path: modelData; watchChanges: true; printErrors: false; onFileChanged: root.refresh(); onLoaded: root.refresh() }
-    }
-  }
-  Timer { interval: 4000; repeat: true; running: root.remote && root.visible && !!root.plan; onTriggered: root.refresh() }
-  Connections {
-    target: root.agentd
-    function onSessionSettled(settled) { if (settled === root.sid) root.refresh() }
-  }
+  readonly property var laneSessions: orchestrator ? mapped.map(s => ({ sid: s.name, cwd: String(s.cwd || ""), plan: String(s.plan) }))
+    : [{ sid: sid, cwd: cwd, plan: plan }]
+  property int laneCur: 0
+  readonly property Item lane: { laneRepeater.count; return laneRepeater.itemAt(Math.max(0, Math.min(laneCur, laneRepeater.count - 1))) }
+  readonly property var doc: lane ? lane.doc : ({ found: false })
+  readonly property string problem: lane ? lane.problem : ""
+  readonly property var nodes: lane ? lane.nodes : []
+  readonly property bool hasOutside: !!lane && lane.hasOutside
+  readonly property int gridCount: lane ? lane.gridCount : 0
+  readonly property bool empty: orchestrator ? mapped.length === 0 : !!lane && lane.empty
+  readonly property int activeIndex: lane && !orchestrator ? lane.activeIndex : -1
+  readonly property int doneSteps: lane ? lane.doneSteps : 0
+  readonly property int totalSteps: lane ? lane.totalSteps : 0
 
   readonly property real nodeW: 300
   readonly property real gap: 72
@@ -160,7 +53,6 @@ FocusScope {
   property real svy: 0
   property bool follow: true
   property int cursor: 0
-  property var expanded: ({})
 
   function _clampZoom(z) { return Math.max(minZoom, Math.min(maxZoom, z)) }
   function stopMotion() { glide.stop() }
@@ -180,13 +72,13 @@ FocusScope {
   property bool userTouched: false
   function userMoved() { follow = false; userTouched = true; stopMotion() }
   function home() {
-    if (!grid.width) return
+    if (!world.width) return
     var w = world.width, z = _clampZoom(Math.min(1, (width - 64) / w))
     glideTo((width - w * z) / 2, topRoom + 8, z)
   }
   function rehome() {
     if (userTouched || !_placed) return
-    if (follow && activeIndex >= 0) centerOn(activeIndex, 1)
+    if (!orchestrator && follow && activeIndex >= 0) centerOn(activeIndex, 1)
     else home()
   }
   Timer { id: rehomeSoon; interval: 120; onTriggered: root.rehome() }
@@ -199,34 +91,34 @@ FocusScope {
     gx.to = x; gy.to = y; gz.to = z
     glide.start()
   }
-  function nodeItem(i) { return i < gridCount ? nodeRepeater.itemAt(i) : hasOutside ? outsideCard : null }
+  function nodeItem(i) { return lane ? lane.nodeItem(i) : null }
   function centerOn(i, z) {
     var item = nodeItem(i)
     if (!item) return
+    var p = item.mapToItem(world, 0, 0)
     var target = z === undefined ? Math.max(zoom, 0.8) : z, k = target
-    var x = width / 2 - (item.x + item.width / 2) * k
-    var y = topRoom + Math.max(24, (height - topRoom) / 2 - item.height * k / 2) - item.y * k
-    if (item.height * k > height - topRoom - 48) y = topRoom + 24 - item.y * k
+    var x = width / 2 - (p.x + item.width / 2) * k
+    var y = topRoom + Math.max(24, (height - topRoom) / 2 - item.height * k / 2) - p.y * k
+    if (item.height * k > height - topRoom - 48) y = topRoom + 24 - p.y * k
     glideTo(x, y, target)
   }
   function overview() {
-    if (!grid.width) return
+    if (!world.width) return
     var w = world.width, h = world.height
     var z = _clampZoom(Math.min(1, (width - 96) / w, (height - topRoom - 72) / h))
     glideTo((width - w * z) / 2, topRoom + 8, z)
   }
   function moveCursor(delta) {
-    if (!nodes.length) return
+    if (!nodes.length && !orchestrator) return
     userTouched = true
-    cursor = Math.max(0, Math.min(nodes.length - 1, cursor + delta))
     follow = false
+    var next = cursor + delta
+    if (next < 0 && laneCur > 0) { laneCur--; cursor = Math.max(0, nodes.length - 1) }
+    else if (next > nodes.length - 1 && laneCur < laneRepeater.count - 1) { laneCur++; cursor = 0 }
+    else cursor = Math.max(0, Math.min(nodes.length - 1, next))
     centerOn(cursor)
   }
-  function toggleDetail(i) {
-    var e = Object.assign({}, expanded)
-    e[i] = !e[i]
-    expanded = e
-  }
+  function toggleDetail(i) { if (lane) lane.toggleDetail(i) }
 
   onActiveIndexChanged: if (follow && activeIndex >= 0) { cursor = activeIndex; Qt.callLater(centerOn, activeIndex) }
   property bool _placed: false
@@ -362,109 +254,35 @@ FocusScope {
     event.accepted = true
   }
 
-  Item {
+  Column {
     id: world
     x: glide.running ? root.camX : root.sx
     y: glide.running ? root.camY : root.sy
     scale: root.zoom
     transformOrigin: Item.TopLeft
-    width: grid.width
-    height: hasOutside ? outsideCard.y + outsideCard.height : grid.height
+    spacing: root.gap * 1.6
     onWidthChanged: rehomeSoon.restart()
-
     Repeater {
-      model: CountModel { size: Math.max(0, root.flowCount - 1) }
-      delegate: Shape {
-        id: edge
+      id: laneRepeater
+      model: root.laneSessions
+      delegate: PlanMapLane {
+        required property var modelData
         required property int index
-        readonly property Item a: { nodeRepeater.count; return root.nodeItem(index) }
-        readonly property Item b: { nodeRepeater.count; return root.nodeItem(index + 1) }
-        readonly property real hy: 27
-        readonly property bool wraps: !!a && !!b && b.y > a.y + 1
-        readonly property real midY: b ? b.y - grid.rowSpacing / 2 : 0
-        readonly property var points: !a || !b ? [] : !wraps
-          ? [Qt.point(a.x + a.width, a.y + hy), Qt.point(b.x - 3, b.y + hy)]
-          : [Qt.point(a.x + a.width, a.y + hy), Qt.point(a.x + a.width + grid.columnSpacing / 2, a.y + hy),
-             Qt.point(a.x + a.width + grid.columnSpacing / 2, midY), Qt.point(b.x - grid.columnSpacing / 2, midY),
-             Qt.point(b.x - grid.columnSpacing / 2, b.y + hy), Qt.point(b.x - 3, b.y + hy)]
-        readonly property bool pending: !!b && b.node.status === "pending"
-        readonly property color ink: Qt.rgba(Theme.fg.r, Theme.fg.g, Theme.fg.b, pending ? 0.14 : 0.28)
-        function rounded(pts, r) {
-          if (pts.length < 2) return ""
-          var d = "M " + pts[0].x + " " + pts[0].y
-          for (var i = 1; i < pts.length - 1; i++) {
-            var p0 = pts[i - 1], p1 = pts[i], p2 = pts[i + 1]
-            var l1 = Math.hypot(p1.x - p0.x, p1.y - p0.y), l2 = Math.hypot(p2.x - p1.x, p2.y - p1.y)
-            var k = Math.min(r, l1 / 2, l2 / 2)
-            d += " L " + (p1.x - (p1.x - p0.x) / l1 * k) + " " + (p1.y - (p1.y - p0.y) / l1 * k)
-              + " Q " + p1.x + " " + p1.y + " " + (p1.x + (p2.x - p1.x) / l2 * k) + " " + (p1.y + (p2.y - p1.y) / l2 * k)
-          }
-          return d + " L " + pts[pts.length - 1].x + " " + pts[pts.length - 1].y
-        }
-        anchors.fill: parent
-        preferredRendererType: Shape.CurveRenderer
-        ShapePath {
-          strokeColor: edge.ink
-          strokeWidth: 1.25
-          fillColor: "transparent"
-          capStyle: ShapePath.RoundCap
-          joinStyle: ShapePath.RoundJoin
-          PathSvg { path: edge.rounded(edge.points, 12) }
-        }
-        ShapePath {
-          strokeColor: edge.ink
-          strokeWidth: 1.25
-          fillColor: "transparent"
-          capStyle: ShapePath.RoundCap
-          joinStyle: ShapePath.RoundJoin
-          PathPolyline {
-            path: edge.b ? [Qt.point(edge.b.x - 8, edge.b.y + edge.hy - 4), Qt.point(edge.b.x - 3, edge.b.y + edge.hy),
-                            Qt.point(edge.b.x - 8, edge.b.y + edge.hy + 4)] : []
-          }
-        }
+        agentd: root.agentd
+        sid: modelData.sid
+        cwd: modelData.cwd
+        plan: modelData.plan
+        remote: root.remote
+        titled: root.orchestrator
+        focused: root.activeFocus
+        cursor: root.laneCur === index ? root.cursor : -1
+        cols: root.cols
+        nodeW: root.nodeW
+        gap: root.gap
+        onNodeTapped: i => { root.laneCur = index; root.cursor = i; root.follow = false; root.forceActiveFocus(); toggleDetail(i) }
+        onFileRequested: path => root.fileRequested(sid, path, 0)
+        onTitleTapped: root.sessionRequested(sid)
       }
-    }
-
-    Grid {
-      id: grid
-      columns: root.cols
-      columnSpacing: root.gap
-      rowSpacing: root.gap * 0.8
-      move: Transition {
-        NumberAnimation { properties: "x,y"; duration: 260; easing.type: Easing.OutCubic }
-      }
-      add: Transition {
-        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
-        NumberAnimation { property: "scale"; from: 0.94; to: 1; duration: 320; easing.type: Easing.OutCubic }
-      }
-      Repeater {
-        id: nodeRepeater
-        model: CountModel { size: root.gridCount }
-        delegate: PlanMapNode {
-          required property int index
-          node: root.nodes[index] || ({ kind: "step", title: "", status: "pending", detail: [], files: [] })
-          nodeWidth: root.nodeW
-          expanded: !!root.expanded[index]
-          selected: root.cursor === index && root.activeFocus
-          onTapped: { root.cursor = index; root.follow = false; root.forceActiveFocus(); root.toggleDetail(index) }
-          onFileTapped: path => root.fileRequested(root.sid, path, 0)
-        }
-      }
-    }
-    PlanMapNode {
-      id: outsideCard
-      readonly property int index: root.nodes.length - 1
-      visible: root.hasOutside
-      x: (grid.width - width) / 2
-      y: grid.height + root.gap * 1.1
-      node: root.hasOutside ? root.nodes[index] : ({ kind: "outside", title: "", status: "outside", detail: [], files: [] })
-      nodeWidth: Math.min(grid.width, root.nodeW * 2 + root.gap)
-      expanded: !!root.expanded[index]
-      selected: root.cursor === index && root.activeFocus
-      opacity: visible ? 1 : 0
-      Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-      onTapped: { root.cursor = index; root.follow = false; root.forceActiveFocus(); root.toggleDetail(index) }
-      onFileTapped: path => root.fileRequested(root.sid, path, 0)
     }
   }
 
@@ -486,18 +304,18 @@ FocusScope {
     Row {
       spacing: 10
       Text {
-        text: root.doc.found ? root.doc.title : root.plan ? root.plan : "This session"
+        text: root.orchestrator ? "Every session's map" : root.doc.found ? root.doc.title : root.plan ? root.plan : "This session"
         color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize + 4; font.weight: 600
       }
       Text {
         anchors.baseline: parent.children[0].baseline
-        visible: root.totalSteps > 0
-        text: root.doneSteps + " of " + root.totalSteps + " steps"
+        visible: root.orchestrator || root.totalSteps > 0
+        text: root.orchestrator ? root.mapped.length + (root.mapped.length === 1 ? " session" : " sessions") : root.doneSteps + " of " + root.totalSteps + " steps"
         color: Theme.fg_muted; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize - 1
       }
       Text {
         anchors.baseline: parent.children[0].baseline
-        visible: root.problem !== ""
+        visible: !root.orchestrator && root.problem !== ""
         text: "out of date: " + root.problem
         color: Theme.yellow; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize - 1
       }
@@ -505,7 +323,7 @@ FocusScope {
     Text {
       width: parent.width
       visible: text.length > 0
-      text: root.doc.found ? root.doc.goal : ""
+      text: !root.orchestrator && root.doc.found ? root.doc.goal : ""
       textFormat: Text.PlainText
       wrapMode: Text.Wrap
       maximumLineCount: 4
@@ -520,7 +338,7 @@ FocusScope {
     spacing: 14
     Text {
       anchors.horizontalCenter: parent.horizontalCenter
-      text: root.problem ? "Map unavailable: " + root.problem
+      text: root.orchestrator ? "No session has a map yet" : root.problem ? "Map unavailable: " + root.problem
         : root.plan ? "Couldn't find the plan \"" + root.plan + "\" yet" : "This session has no plan and hasn't changed any files"
       color: Theme.fg_muted; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize
     }

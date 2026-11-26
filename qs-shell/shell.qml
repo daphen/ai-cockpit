@@ -130,6 +130,18 @@ ShellRoot {
     readonly property bool studioActive: viewTabs.current === "studio"
     readonly property bool activityActive: viewTabs.current === "activity"
     readonly property bool mapActive: viewTabs.current === "map"
+    // Maps stay built after you leave them, so returning shows the last map and camera at once.
+    // A ListModel, because replacing a JS array would rebuild every cached map.
+    ListModel { id: mapCache }
+    function noteMap() {
+      var sid = rail.selectedRaw
+      if (!mapActive || !sid) return
+      for (var i = 0; i < mapCache.count; i++) if (mapCache.get(i).key === sid) { mapCache.move(i, 0, 1); return }
+      mapCache.insert(0, { key: sid })
+      if (mapCache.count > 6) mapCache.remove(6)
+    }
+    onMapActiveChanged: noteMap()
+    Connections { target: rail; function onSelectedRawChanged() { win.noteMap() } }
     function focusLeftPane() {
       if (activityActive) activityPage.forceActiveFocus()
       else if (mapActive) mapPanel.forceActiveFocus()
@@ -623,13 +635,16 @@ ShellRoot {
               enabled: visible
               onActiveFocusChanged: if (activeFocus) win.pane = "nvim"
               Repeater {
-                model: win.mapActive && rail.selectedRaw ? [rail.selectedRaw] : []
+                model: mapCache
                 delegate: PlanMap {
-                  readonly property var session: rail._sessionOf(modelData) || ({})
+                  required property string key
+                  readonly property var session: rail._sessionOf(key) || ({})
                   anchors.fill: parent
-                  focus: true
+                  visible: key === rail.selectedRaw
+                  focus: visible
+                  orchestrator: String(session.profile || "") === "lovable-orchestrator"
                   agentd: win.agentd
-                  sid: modelData
+                  sid: key
                   cwd: String(session.cwd || "")
                   plan: String(session.plan || "")
                   remote: rail._isRemote(cwd)
