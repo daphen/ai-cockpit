@@ -25,6 +25,67 @@ Item {
   property string problem: ""
   property bool loaded: false
   property var expanded: ({})
+
+  // Planless sessions get a drafted map: the last three tasks and the blocks that make up each.
+  // A plan untouched for 3 days is finished or abandoned; the session's recent work is the better map.
+  readonly property bool adhoc: !plan || (doc.found === true && Date.now() / 1000 - Number(doc.touched || 0) > 3 * 86400)
+  property var tasks: []
+  property string taskError: ""
+  property int taskCur: -1
+  readonly property int taskIndex: tasks.length ? (taskCur < 0 ? tasks.length - 1 : Math.min(taskCur, tasks.length - 1)) : -1
+  readonly property var task: taskIndex >= 0 ? tasks[taskIndex] : null
+  readonly property bool drafting: drafter.running
+  onAdhocChanged: if (adhoc && visible) draft()
+  readonly property var shownDoc: !adhoc ? doc : !task ? { found: false, changes: doc.changes || {} } : {
+    found: true, title: task.title, goal: task.goal, loose: [], outside: [], changes: doc.changes || {},
+    steps: task.blocks.map(b => ({ title: b.title, planned: true, status: b.status, detail: b.detail,
+      files: b.files.map(f => ({ path: f, status: b.status === "done" ? "done" : "pending" })) }))
+  }
+  FileView {
+    id: taskFile
+    path: lane.adhoc && lane.sid ? Quickshell.env("HOME") + "/.cache/cockpit/task-maps/" + lane.sid.replace(/[^A-Za-z0-9._-]/g, "_") + ".json" : ""
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      var next = null
+      try { next = JSON.parse(text()) } catch (_) {}
+      if (!next) return
+      lane.tasks = next.tasks || []
+      lane.taskError = next.error || ""
+    }
+  }
+  function _turns() {
+    var turns = [], strip = p => cwd && p.indexOf(cwd + "/") === 0 ? p.slice(cwd.length + 1) : p
+    var take = function(item) {
+      if (!turns.length) return
+      var t = turns[turns.length - 1]
+      if (item.kind === "edit" && item.path && !item.failed && t.files.indexOf(strip(String(item.path))) < 0) t.files.push(strip(String(item.path)))
+      else if (item.kind === "text" && String(item.text || "").trim()) t.said = String(item.text).trim().slice(-300)
+    }
+    for (var item of agentd.feeds[sid] || []) {
+      if (item.kind === "user" && String(item.text || "").trim()) turns.push({ ask: String(item.text).trim().slice(0, 500), said: "", files: [] })
+      else if (item.kind === "turn") for (var inner of item.items || []) take(inner)
+      else take(item)
+    }
+    return turns
+  }
+  function draft() {
+    if (!adhoc || !agentd || !sid || drafter.running) return
+    var turns = _turns()
+    if (!turns.length) return
+    drafter.input = JSON.stringify({ sid: sid, turns: turns.slice(-60) })
+    drafter.running = true
+  }
+  Process {
+    id: drafter
+    property string input: ""
+    command: ["python3", Qt.resolvedUrl("task-map.py").toString().replace(/^file:\/\//, "")]
+    stdinEnabled: true
+    onStarted: { write(input); stdinEnabled = false }
+    // The script replaces the file by rename, which the watcher misses.
+    onExited: { stdinEnabled = true; taskFile.reload() }
+  }
   function toggleDetail(i) {
     var e = Object.assign({}, expanded)
     e[i] = !e[i]
@@ -51,16 +112,19 @@ Item {
   Connections {
     target: lane.agentd
     enabled: lane.visible
-    function onFeedGenChanged() { lane.touchedKey = lane._scanTouched() }
-    function onSessionSettled(settled) { if (settled === lane.sid) lane.refresh() }
+    function onFeedGenChanged() {
+      lane.touchedKey = lane._scanTouched()
+      if (!lane.tasks.length && !lane.taskError) lane.draft()
+    }
+    function onSessionSettled(settled) { if (settled === lane.sid) { lane.refresh(); lane.draft() } }
   }
-  onVisibleChanged: if (visible) { touchedKey = _scanTouched(); refresh() }
+  onVisibleChanged: if (visible) { touchedKey = _scanTouched(); refresh(); draft() }
   onCwdChanged: touchedKey = _scanTouched()
   readonly property var touched: touchedKey ? touchedKey.split("\n") : []
 
   function _same(a, b) { return a === b || a.endsWith("/" + b) || b.endsWith("/" + a) }
   function _changeOf(path) {
-    var changes = doc.changes || {}
+    var changes = shownDoc.changes || {}
     if (changes[path]) return changes[path]
     for (var key in changes) if (_same(key, path)) return changes[key]
     return null
@@ -77,7 +141,7 @@ Item {
     return "changed"
   }
   readonly property var nodes: {
-    var out = [], live = touched.slice(), number = 0
+    var doc = shownDoc, out = [], live = adhoc && task ? [] : touched.slice(), number = 0
     var claim = function(file) {
       var hit = live.findIndex(p => lane._same(p, file.path))
       if (hit < 0) return lane._withChange(file)
@@ -144,7 +208,7 @@ Item {
       lane.loaded = true
     }
   }
-  Component.onCompleted: { touchedKey = _scanTouched(); refresh() }
+  Component.onCompleted: { touchedKey = _scanTouched(); refresh(); draft() }
   Repeater {
     model: lane.plan && !lane.remote ? [lane.vaultDir + lane.plan, lane.cwd + "/.plans/" + lane.plan]
       .reduce((all, base) => all.concat([base + ".md", base + ".progress.json"]), []) : []

@@ -190,7 +190,8 @@ def build(dirs, key):
     loose = [dict(path=f, status=s) for f, s in status_of.items() if f not in owned]
     outside = [dict(path=u['file'], status='done', why=str(u.get('why') or '')) for u in records(state.get('unplanned'), 'file')]
     return dict(found=True, title=title, goal=goal, phase=str(state.get('phase') or ''), steps=steps,
-                loose=loose, outside=outside, updated=str(state.get('updated_at') or ''))
+                loose=loose, outside=outside, updated=str(state.get('updated_at') or ''),
+                touched=max(f.stat().st_mtime for f in (doc, progress) if f.exists()))
 
 
 def main():

@@ -23,7 +23,18 @@ FocusScope {
     : [{ sid: sid, cwd: cwd, plan: plan }]
   property int laneCur: 0
   readonly property Item lane: { laneRepeater.count; return laneRepeater.itemAt(Math.max(0, Math.min(laneCur, laneRepeater.count - 1))) }
-  readonly property var doc: lane ? lane.doc : ({ found: false })
+  readonly property var doc: lane ? lane.shownDoc : ({ found: false })
+  readonly property bool taskMode: !orchestrator && !!lane && lane.adhoc
+  readonly property var tasks: taskMode ? lane.tasks : []
+  function switchTask(delta) {
+    if (tasks.length < 2) return
+    var next = Math.max(0, Math.min(tasks.length - 1, lane.taskIndex + delta))
+    lane.taskCur = next === tasks.length - 1 ? -1 : next
+    lane.expanded = ({})
+    cursor = 0
+    userTouched = false
+    rehomeSoon.restart()
+  }
   readonly property string problem: lane ? lane.problem : ""
   readonly property var nodes: lane ? lane.nodes : []
   readonly property bool hasOutside: !!lane && lane.hasOutside
@@ -231,6 +242,7 @@ FocusScope {
       if (k === Qt.Key_L || k === Qt.Key_H) { root.focusRequested(k === Qt.Key_L ? "right" : "left"); event.accepted = true }
       return
     }
+    if (k === Qt.Key_BracketLeft || k === Qt.Key_BracketRight) { switchTask(k === Qt.Key_BracketLeft ? -1 : 1); event.accepted = true; return }
     if (shift && (k === Qt.Key_H || k === Qt.Key_J || k === Qt.Key_K || k === Qt.Key_L)) {
       root.userMoved()
       var step = 160
@@ -302,6 +314,33 @@ FocusScope {
     width: Math.min(parent.width - 64, 820)
     spacing: 6
     Row {
+      visible: root.tasks.length > 1
+      spacing: 8
+      bottomPadding: 6
+      Repeater {
+        model: root.tasks
+        delegate: Rectangle {
+          required property var modelData
+          required property int index
+          readonly property bool current: root.lane && root.lane.taskIndex === index
+          width: chip.implicitWidth + 24; height: 26; radius: 13
+          color: current ? Theme.surface1 : chipHover.hovered ? Qt.rgba(Theme.fg.r, Theme.fg.g, Theme.fg.b, 0.04) : "transparent"
+          border.width: 1
+          border.color: current ? Qt.rgba(Theme.fg.r, Theme.fg.g, Theme.fg.b, 0.4) : Theme.hairline
+          Text {
+            id: chip
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, 240)
+            elide: Text.ElideRight
+            text: modelData.title + (modelData.status === "active" ? "  ·  working" : "")
+            color: current ? Theme.fg : Theme.fg_muted; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize - 2
+          }
+          HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
+          TapHandler { onTapped: root.switchTask(index - root.lane.taskIndex) }
+        }
+      }
+    }
+    Row {
       spacing: 10
       Text {
         text: root.orchestrator ? "Every session's map" : root.doc.found ? root.doc.title : root.plan ? root.plan : "This session"
@@ -318,6 +357,12 @@ FocusScope {
         visible: !root.orchestrator && root.problem !== ""
         text: "out of date: " + root.problem
         color: Theme.yellow; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize - 1
+      }
+      Text {
+        anchors.baseline: parent.children[0].baseline
+        visible: root.taskMode && (root.tasks.length > 0 || root.lane.drafting || root.lane.taskError !== "")
+        text: root.lane && root.lane.taskError ? root.lane.taskError : root.lane && root.lane.drafting ? "updating the draft…" : "drafted from the session"
+        color: root.lane && root.lane.taskError ? Theme.yellow : Theme.fg_muted; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize - 1
       }
     }
     Text {
@@ -339,6 +384,7 @@ FocusScope {
     Text {
       anchors.horizontalCenter: parent.horizontalCenter
       text: root.orchestrator ? "No session has a map yet" : root.problem ? "Map unavailable: " + root.problem
+        : root.taskMode && root.lane.drafting ? "Drafting a map of this session's tasks…"
         : root.plan ? "Couldn't find the plan \"" + root.plan + "\" yet" : "This session has no plan and hasn't changed any files"
       color: Theme.fg_muted; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize
     }
@@ -385,7 +431,7 @@ FocusScope {
     anchors { left: parent.left; bottom: parent.bottom; margins: 18 }
     text: (root.deck ? "d-pad  step  ·  A  details  ·  drag or left pad  pan  ·  pinch  zoom  ·  double-tap  whole map"
                      : "hjkl  step  ·  enter  details  ·  drag or scroll  pan  ·  ctrl+scroll or +/-  zoom  ·  0 or double-click  whole map  ·  f  follow")
-      + (!root.deck && root.follow ? " (on)" : "")
+      + (!root.deck && root.follow ? " (on)" : "") + (!root.deck && root.tasks.length > 1 ? "  ·  [ ]  task" : "")
     color: Theme.fg_secondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize - (root.deck ? 0 : 2)
     opacity: root.activeFocus ? 0.85 : 0.5
     Behavior on opacity { NumberAnimation { duration: 160 } }

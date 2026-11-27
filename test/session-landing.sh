@@ -30,7 +30,14 @@ cp -r qs-shell/crew "$tmp/"
 cp "${1:-test/session-landing.qml}" "$tmp/shell.qml"
 [[ "${1:-}" != "test/composer-attach.qml" ]] || cp test/fake-chooser.sh "$tmp/"
 [[ "${1:-}" != "test/activity-score-batches.qml" ]] || cp qs-shell/jev-activity.py "$tmp/"
-[[ "${1:-}" != test/plan-map*.qml ]] || { cp qs-shell/plan-map.py "$tmp/"; mkdir -p "$tmp/home/repo/.plans"; }
+if [[ "${1:-}" == test/plan-map*.qml ]]; then
+  cp qs-shell/plan-map.py qs-shell/task-map.py "$tmp/"
+  mkdir -p "$tmp/home/repo/.plans" "$tmp/home/bin"
+  # Stand-in model for task-map.py: records the prompt and answers with a fixed draft.
+  printf '#!/bin/sh\nfor a; do last="$a"; done\nprintf "%%s" "$last" > "$HOME/pi-prompt"\ncat "$HOME/pi-reply" 2>/dev/null\n' > "$tmp/home/bin/pi"
+  chmod +x "$tmp/home/bin/pi"
+  export PATH="$tmp/home/bin:$PATH"
+fi
 mkdir -p "$tmp/home"
 if [[ "${1:-}" == "test/private-font.qml" || "${1:-}" == "test/composer-lines.qml" ]]; then
   mkdir -p "$tmp/home/.local/share"
