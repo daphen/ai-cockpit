@@ -2780,14 +2780,6 @@ Item {
         return true
       }
     }
-    if (onTabs && !ctrl && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) {
-      var row = rosterList[cur], rowSid = row ? (row.rawName || row.name) : ""
-      if (rowSid && liveSessions.some(s => s.parent === rowSid)) {
-        childScope = rowSid
-        childCur = Math.max(0, childScopeList.indexOf(selectedRaw))
-        return true
-      }
-    }
     if (onTabs && !ctrl && (e.key === Qt.Key_H || e.key === Qt.Key_L)) {
       cur = (cur + (e.key === Qt.Key_L ? 1 : -1) + rSize) % rSize
       return true
