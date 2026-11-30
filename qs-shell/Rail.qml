@@ -2769,8 +2769,16 @@ Item {
         Qt.callLater(rail.enterInsert)
         return true
       }
-      if (e.key === Qt.Key_Escape) { childScope = ""; return true }
+      if (e.key === Qt.Key_Escape || e.key === Qt.Key_K) { childScope = ""; return true }
       childScope = ""
+    }
+    if (onTabs && !ctrl && e.key === Qt.Key_J) {
+      var jrow = rosterList[cur], jsid = jrow ? (jrow.rawName || jrow.name) : ""
+      if (jsid && liveSessions.some(s => s.parent === jsid)) {
+        childScope = jsid
+        childCur = Math.max(1, childScopeList.indexOf(selectedRaw))
+        return true
+      }
     }
     if (onTabs && !ctrl && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) {
       var row = rosterList[cur], rowSid = row ? (row.rawName || row.name) : ""
@@ -4859,25 +4867,33 @@ Item {
                 }
               }
           }
+          Item {
+            id: subagentBox
+            readonly property color face: rail.userCardBottom
+            anchors { left: cornerControls.right; leftMargin: 12; right: contextMeter.left; rightMargin: 12; verticalCenter: cornerControls.verticalCenter }
+            height: 22
+            visible: subagentStrip.count > 0
+            opacity: contextHover.hovered ? 0 : 1
+            Behavior on opacity { NumberAnimation { duration: 140 } }
           ListView {
             id: subagentStrip
             objectName: "subagentStrip"
             readonly property string root: rail.childScope || rail.selectedParent || rail.selectedRaw
-            readonly property real room: contextMeter.x - cornerControls.x - cornerControls.width - 24
+            readonly property bool overflowing: contentWidth > width + 1
             model: rail.liveSessions.filter(s => s.parent === root)
-            visible: count > 0
-            opacity: contextHover.hovered ? 0 : 1
-            Behavior on opacity { NumberAnimation { duration: 140 } }
             orientation: ListView.Horizontal
             spacing: 2
             clip: true
-            interactive: contentWidth > width
-            width: Math.min(contentWidth, room)
+            // Same as the session row: Flickable's own touchpad drag starves ScrollFeel.
+            interactive: false
+            boundsBehavior: Flickable.StopAtBounds
+            width: Math.min(contentWidth, subagentBox.width)
             height: 22
-            anchors { horizontalCenter: parent.horizontalCenter; verticalCenter: cornerControls.verticalCenter }
+            x: (subagentBox.width - width) / 2
+            ScrollFeel { flick: subagentStrip }
             readonly property int cursorIndex: rail.childScope === root ? rail.childCur - 1 : -1
             readonly property int shownIndex: cursorIndex >= 0 ? cursorIndex : model.findIndex(s => s.name === rail.selectedRaw)
-            onShownIndexChanged: if (shownIndex >= 0) positionViewAtIndex(shownIndex, ListView.Contain)
+            onShownIndexChanged: if (shownIndex >= 0) positionViewAtIndex(shownIndex, ListView.Center)
             delegate: Rectangle {
               id: childChip
               required property var modelData
@@ -4906,6 +4922,29 @@ Item {
               HoverHandler { id: childHover; cursorShape: Qt.PointingHandCursor }
               TapHandler { onTapped: rail.jumpToSession(childChip.sid) }
             }
+          }
+          Rectangle {
+            anchors { left: subagentStrip.left; top: subagentStrip.top; bottom: subagentStrip.bottom }
+            width: 28
+            visible: subagentStrip.overflowing
+            opacity: Math.min(1, subagentStrip.contentX / 24)
+            gradient: Gradient {
+              orientation: Gradient.Horizontal
+              GradientStop { position: 0; color: subagentBox.face }
+              GradientStop { position: 1; color: Qt.alpha(subagentBox.face, 0) }
+            }
+          }
+          Rectangle {
+            anchors { right: subagentStrip.right; top: subagentStrip.top; bottom: subagentStrip.bottom }
+            width: 28
+            visible: subagentStrip.overflowing
+            opacity: Math.min(1, (subagentStrip.contentWidth - subagentStrip.width - subagentStrip.contentX) / 24)
+            gradient: Gradient {
+              orientation: Gradient.Horizontal
+              GradientStop { position: 0; color: Qt.alpha(subagentBox.face, 0) }
+              GradientStop { position: 1; color: subagentBox.face }
+            }
+          }
           }
           Item {
             id: contextMeter
