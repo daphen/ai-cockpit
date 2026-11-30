@@ -31,6 +31,19 @@ ShellRoot {
   FloatingWindow { visible: true; implicitWidth: 1200; implicitHeight: 800
     PlanMap { id: map; anchors.fill: parent; agentd: fake; sid: "worker"; cwd: test.repo; plan: test.phase > 0 ? "demo" : ""; focus: true }
   }
+  property var firstSeen: null
+  Timer { interval: 16; repeat: true; running: !test.failed && test.phase < 4
+    onTriggered: {
+      var it = map.activeIndex >= 0 ? map.nodeItem(map.activeIndex) : null, o = 1
+      for (var p = it; p && p !== map; p = p.parent) o *= p.opacity
+      if (!it || o < 0.01) return
+      var c = it.mapToItem(map, it.width / 2, 0)
+      if (!test.firstSeen) {
+        test.firstSeen = c
+        if (Math.abs(c.x - map.width / 2) > 8) test.fail("a new map should first appear already centered on the working step, not at " + c.x)
+      } else if (Math.abs(c.x - test.firstSeen.x) + Math.abs(c.y - test.firstSeen.y) > 4) test.fail("a new map slid after it appeared: " + JSON.stringify(test.firstSeen) + " -> " + JSON.stringify(c))
+    }
+  }
   Timer { interval: 300; repeat: true; running: !test.failed
     onTriggered: {
       if (test.phase === 0) {

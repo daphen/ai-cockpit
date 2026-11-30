@@ -98,10 +98,14 @@ FocusScope {
   onTopRoomChanged: rehomeSoon.restart()
   function glideTo(x, y, z) {
     glide.stop()
-    if (Math.abs(z - zoom) < 0.001) { camX = x; camY = y; return }
+    if (Math.abs(z - zoom) < 0.001) { camX = x; camY = y; if (settling.running) snap(); return }
     gx.to = x; gy.to = y; gz.to = z
     glide.start()
+    if (settling.running) snap()
   }
+  function snap() { glide.complete(); sx = camX; sy = camY; svx = 0; svy = 0; springing = false }
+  // Layout keeps settling just after the first placement; re-centering then must jump, not slide.
+  Timer { id: settling; interval: 500 }
   function nodeItem(i) { return lane ? lane.nodeItem(i) : null }
   function centerOn(i, z) {
     var item = nodeItem(i)
@@ -138,13 +142,14 @@ FocusScope {
     id: placeTimer
     interval: 60
     onTriggered: {
-      root.home()
-      glide.complete()
-      if (root.activeIndex >= 0) { root.cursor = root.activeIndex; diveIn.start() }
-      else root.cursor = Math.max(0, root.nodes.findIndex(n => n.kind === "step"))
+      if (root.activeIndex >= 0 && root.follow && !root.orchestrator) { root.cursor = root.activeIndex; root.centerOn(root.activeIndex, 1) }
+      else { root.home(); root.cursor = Math.max(0, root.nodes.findIndex(n => n.kind === "step")) }
+      root.snap()
+      settling.start()
+      root._shown = true
     }
   }
-  Timer { id: diveIn; interval: 450; onTriggered: if (root.follow) root.centerOn(root.activeIndex, 1) }
+  property bool _shown: false
 
   ParallelAnimation {
     id: glide
@@ -270,6 +275,7 @@ FocusScope {
     id: world
     x: glide.running ? root.camX : root.sx
     y: glide.running ? root.camY : root.sy
+    opacity: root._shown ? 1 : 0
     scale: root.zoom
     transformOrigin: Item.TopLeft
     spacing: root.gap * 1.6
