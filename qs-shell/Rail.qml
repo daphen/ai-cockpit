@@ -4859,6 +4859,54 @@ Item {
                 }
               }
           }
+          ListView {
+            id: subagentStrip
+            objectName: "subagentStrip"
+            readonly property string root: rail.childScope || rail.selectedParent || rail.selectedRaw
+            readonly property real room: contextMeter.x - cornerControls.x - cornerControls.width - 24
+            model: rail.liveSessions.filter(s => s.parent === root)
+            visible: count > 0
+            opacity: contextHover.hovered ? 0 : 1
+            Behavior on opacity { NumberAnimation { duration: 140 } }
+            orientation: ListView.Horizontal
+            spacing: 2
+            clip: true
+            interactive: contentWidth > width
+            width: Math.min(contentWidth, room)
+            height: 22
+            anchors { horizontalCenter: parent.horizontalCenter; verticalCenter: cornerControls.verticalCenter }
+            readonly property int cursorIndex: rail.childScope === root ? rail.childCur - 1 : -1
+            readonly property int shownIndex: cursorIndex >= 0 ? cursorIndex : model.findIndex(s => s.name === rail.selectedRaw)
+            onShownIndexChanged: if (shownIndex >= 0) positionViewAtIndex(shownIndex, ListView.Contain)
+            delegate: Rectangle {
+              id: childChip
+              required property var modelData
+              required property int index
+              readonly property bool current: modelData.name === rail.selectedRaw
+              readonly property bool cursor: subagentStrip.cursorIndex === index
+              objectName: "sessionChildTab"
+              property string sid: modelData.name
+              height: 22; radius: 11
+              width: childRow.implicitWidth + 12
+              color: current ? chin.itemSelected : childHover.hovered ? chin.itemHover : "transparent"
+              border.width: cursor ? 1.5 : current ? 1 : 0; border.color: cursor ? rail.activeRing : chin.hairline
+              Row {
+                id: childRow
+                x: 5; anchors.verticalCenter: parent.verticalCenter
+                spacing: 5
+                SessionDot { anchors.verticalCenter: parent.verticalCenter; sid: childChip.sid; status: childChip.modelData.status || ""; size: 14 }
+                Text {
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: rail.shortName(childChip.sid)
+                  color: childChip.current || childHover.hovered || childChip.cursor ? chin.fg : chin.muted
+                  font.family: rail.messageFontFamily; font.pixelSize: rail.fsMeta - 1
+                  font.weight: childChip.current ? 600 : 400
+                }
+              }
+              HoverHandler { id: childHover; cursorShape: Qt.PointingHandCursor }
+              TapHandler { onTapped: rail.jumpToSession(childChip.sid) }
+            }
+          }
           Item {
             id: contextMeter
             objectName: "contextMeter"
@@ -5178,42 +5226,22 @@ Item {
               }
             }
             Row {
-              id: childStrip
+              objectName: "subagentDots"
               anchors.verticalCenter: parent.verticalCenter
               visible: pill.children_.length > 0
-              leftPadding: 6; spacing: 2
-              Icon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right--outline--12"; width: 12; height: 12; color: chin.muted }
-            Repeater {
-              model: pill.children_
-              delegate: Rectangle {
-                id: childChip
-                required property var modelData
-                required property int index
-                readonly property bool current: modelData.name === rail.selectedRaw
-                readonly property bool cursor: pill.scoped && rail.childCur === index + 1
-                objectName: "sessionChildTab"
-                property string sid: modelData.name
-                anchors.verticalCenter: parent.verticalCenter
-                height: 22; radius: 11
-                width: childRow.implicitWidth + 10
-                color: current ? chin.itemSelected : childHover.hovered ? chin.itemHover : "transparent"
-                border.width: cursor ? 1.5 : current ? 1 : 0; border.color: cursor ? rail.activeRing : chin.hairline
-                Row {
-                  id: childRow
-                  x: 4; anchors.verticalCenter: parent.verticalCenter
-                  spacing: 4
-                  SessionDot { anchors.verticalCenter: parent.verticalCenter; sid: childChip.sid; status: childChip.modelData.status || ""; size: 14 }
-                  Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: rail.shortName(childChip.sid)
-                    color: childChip.current || childHover.hovered ? chin.fg : chin.muted
-                    font.family: rail.messageFontFamily; font.pixelSize: rail.fsMeta
-                    font.weight: childChip.current ? 600 : 400
-                  }
-                }
-                HoverHandler { id: childHover; cursorShape: Qt.PointingHandCursor }
+              leftPadding: 6; spacing: -4
+              Repeater {
+                model: pill.children_.slice(0, 3)
+                delegate: SessionDot { required property var modelData; anchors.verticalCenter: parent.verticalCenter; sid: modelData.name; status: modelData.status || ""; size: 12 }
               }
-            }
+              Text {
+                visible: pill.children_.length > 3
+                anchors.verticalCenter: parent.verticalCenter
+                leftPadding: 6
+                text: "+" + (pill.children_.length - 3)
+                color: chin.muted
+                font.family: rail.messageFontFamily; font.pixelSize: rail.fsMeta - 2
+              }
             }
           }
           readonly property var children_: rail.liveSessions.filter(s => s.parent === sid)
@@ -5225,15 +5253,7 @@ Item {
               else if (rail.pillTipFor === pill) rail.pillTipFor = null
             }
           }
-          // One handler for the whole pill: a nested chip handler also let the parent tab steal the tap.
-          TapHandler {
-            onTapped: eventPoint => {
-              var p = pill.mapToItem(childStrip, eventPoint.position.x, eventPoint.position.y)
-              var chip = childStrip.visible ? childStrip.childAt(p.x, p.y) : null
-              if (chip && chip.objectName === "sessionChildTab") rail.jumpToSession(chip.sid)
-              else rail.clickAt(index)
-            }
-          }
+          TapHandler { onTapped: rail.clickAt(index) }
         }
         }
         }
