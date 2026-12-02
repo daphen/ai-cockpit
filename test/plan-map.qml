@@ -95,10 +95,10 @@ ShellRoot {
         if (Math.abs(q.x - test.expect.x) > 2 || Math.abs(q.y - test.expect.y) > 2)
           test.fail("zoom should stay anchored where it happened: expected " + test.expect + " got " + q)
         test.held = map.camX
-        input.keyPress(Qt.Key_F20, Qt.NoModifier, 0)
+        input.keyPress(Qt.Key_MicMute, Qt.NoModifier, 0)
       } else if (test.phase === 11) {
         if (!(map.camX < test.held - 50)) test.fail("holding the Deck stick right should keep panning the map: camX " + test.held + " -> " + map.camX)
-        input.keyRelease(Qt.Key_F20, Qt.NoModifier, 0)
+        input.keyRelease(Qt.Key_MicMute, Qt.NoModifier, 0)
         test.held = map.camX
       } else if (test.phase === 12) {
         if (Math.abs(map.camX - test.held) > 0.5) test.fail("releasing the stick should stop the pan: moved " + (map.camX - test.held))

@@ -140,7 +140,8 @@ FocusScope {
     var z = _clampZoom(zoom * f)
     glideTo(width / 2 - (width / 2 - camX) * z / zoom, height / 2 - (height / 2 - camY) * z / zoom, z)
   }
-  // Deck left stick arrives as held F17-F20 (left, down, up, right); RT turns up/down into Shift zoom steps.
+  // Deck left stick arrives as held F17-F20; the XKB layout names them Launch8, Launch9, F19 and MicMute.
+  readonly property var stickKeys: ({ [Qt.Key_Launch8]: [-1, 0], [Qt.Key_MicMute]: [1, 0], [Qt.Key_Launch9]: [0, -1], [Qt.Key_F19]: [0, 1] })
   property int stickX: 0
   property int stickY: 0
   onActiveFocusChanged: if (!activeFocus) { stickX = 0; stickY = 0 }
@@ -150,8 +151,9 @@ FocusScope {
   }
   Keys.onReleased: event => {
     if (event.isAutoRepeat) return
-    if (event.key === Qt.Key_F17 || event.key === Qt.Key_F20) stickX = 0
-    else if (event.key === Qt.Key_F18 || event.key === Qt.Key_F19) stickY = 0
+    var d = stickKeys[event.key]
+    if (d && d[0]) stickX = 0
+    else if (d) stickY = 0
   }
 
   onActiveIndexChanged: if (follow && activeIndex >= 0) { cursor = activeIndex; Qt.callLater(centerOn, activeIndex) }
@@ -266,12 +268,13 @@ FocusScope {
       if (k === Qt.Key_L || k === Qt.Key_H) { root.focusRequested(k === Qt.Key_L ? "right" : "left"); event.accepted = true }
       return
     }
-    if (k >= Qt.Key_F17 && k <= Qt.Key_F20) {
-      if (shift) { if (!event.isAutoRepeat && (k === Qt.Key_F18 || k === Qt.Key_F19)) zoomStep(k === Qt.Key_F19 ? 1.25 : 0.8) }
+    var stick = stickKeys[k]
+    if (stick) {
+      if (shift) { if (!event.isAutoRepeat && stick[1]) zoomStep(stick[1] > 0 ? 1.25 : 0.8) }
       else if (!event.isAutoRepeat) {
         root.userMoved()
-        if (k === Qt.Key_F17 || k === Qt.Key_F20) stickX = k === Qt.Key_F20 ? 1 : -1
-        else stickY = k === Qt.Key_F19 ? 1 : -1
+        if (stick[0]) stickX = stick[0]
+        else stickY = stick[1]
       }
       event.accepted = true
       return
