@@ -81,7 +81,8 @@ FocusScope {
     zoom = z
   }
   property bool userTouched: false
-  function userMoved() { follow = false; userTouched = true; stopMotion() }
+  property bool wholeMap: false
+  function userMoved() { follow = false; userTouched = true; wholeMap = false; stopMotion() }
   function home() {
     if (!world.width) return
     var w = world.width, z = _clampZoom(Math.min(1, (width - 64) / w))
@@ -134,6 +135,24 @@ FocusScope {
     centerOn(cursor)
   }
   function toggleDetail(i) { if (lane) lane.toggleDetail(i) }
+  function zoomStep(f) {
+    follow = false; userTouched = true
+    var z = _clampZoom(zoom * f)
+    glideTo(width / 2 - (width / 2 - camX) * z / zoom, height / 2 - (height / 2 - camY) * z / zoom, z)
+  }
+  // Deck left stick arrives as held F17-F20 (left, down, up, right); RT turns up/down into Shift zoom steps.
+  property int stickX: 0
+  property int stickY: 0
+  onActiveFocusChanged: if (!activeFocus) { stickX = 0; stickY = 0 }
+  FrameAnimation {
+    running: root.stickX !== 0 || root.stickY !== 0
+    onTriggered: root.panBy(-root.stickX * 900 * Math.min(frameTime, 0.05), root.stickY * 900 * Math.min(frameTime, 0.05))
+  }
+  Keys.onReleased: event => {
+    if (event.isAutoRepeat) return
+    if (event.key === Qt.Key_F17 || event.key === Qt.Key_F20) stickX = 0
+    else if (event.key === Qt.Key_F18 || event.key === Qt.Key_F19) stickY = 0
+  }
 
   onActiveIndexChanged: if (follow && activeIndex >= 0) { cursor = activeIndex; Qt.callLater(centerOn, activeIndex) }
   property bool _placed: false
@@ -247,6 +266,23 @@ FocusScope {
       if (k === Qt.Key_L || k === Qt.Key_H) { root.focusRequested(k === Qt.Key_L ? "right" : "left"); event.accepted = true }
       return
     }
+    if (k >= Qt.Key_F17 && k <= Qt.Key_F20) {
+      if (shift) { if (!event.isAutoRepeat && (k === Qt.Key_F18 || k === Qt.Key_F19)) zoomStep(k === Qt.Key_F19 ? 1.25 : 0.8) }
+      else if (!event.isAutoRepeat) {
+        root.userMoved()
+        if (k === Qt.Key_F17 || k === Qt.Key_F20) stickX = k === Qt.Key_F20 ? 1 : -1
+        else stickY = k === Qt.Key_F19 ? 1 : -1
+      }
+      event.accepted = true
+      return
+    }
+    if (k === Qt.Key_F8) {
+      wholeMap = !wholeMap
+      if (wholeMap) { follow = false; userTouched = true; overview() }
+      else { follow = true; userTouched = false; if (activeIndex >= 0) { cursor = activeIndex; centerOn(activeIndex, 1) } else home() }
+      event.accepted = true
+      return
+    }
     if (k === Qt.Key_BracketLeft || k === Qt.Key_BracketRight) { switchTask(k === Qt.Key_BracketLeft ? -1 : 1); event.accepted = true; return }
     if (shift && (k === Qt.Key_H || k === Qt.Key_J || k === Qt.Key_K || k === Qt.Key_L)) {
       root.userMoved()
@@ -261,8 +297,8 @@ FocusScope {
     else if (k === Qt.Key_J || k === Qt.Key_Down) moveCursor(hasOutside && cursor + cols >= gridCount ? nodes.length - 1 - cursor : cols)
     else if (k === Qt.Key_K || k === Qt.Key_Up) moveCursor(hasOutside && cursor === nodes.length - 1 ? Math.max(0, gridCount - cols) - cursor : -cols)
     else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) toggleDetail(cursor)
-    else if (k === Qt.Key_Plus || k === Qt.Key_Equal) { follow = false; userTouched = true; glideTo(width / 2 - (width / 2 - camX) * _clampZoom(zoom * 1.25) / zoom, height / 2 - (height / 2 - camY) * _clampZoom(zoom * 1.25) / zoom, _clampZoom(zoom * 1.25)) }
-    else if (k === Qt.Key_Minus) { follow = false; userTouched = true; glideTo(width / 2 - (width / 2 - camX) * _clampZoom(zoom / 1.25) / zoom, height / 2 - (height / 2 - camY) * _clampZoom(zoom / 1.25) / zoom, _clampZoom(zoom / 1.25)) }
+    else if (k === Qt.Key_Plus || k === Qt.Key_Equal) zoomStep(1.25)
+    else if (k === Qt.Key_Minus) zoomStep(0.8)
     else if (k === Qt.Key_0) { follow = false; userTouched = true; overview() }
     else if (k === Qt.Key_F) { follow = true; userTouched = false; if (activeIndex >= 0) { cursor = activeIndex; centerOn(activeIndex) } }
     else if (k === Qt.Key_G && shift) { cursor = nodes.length - 1; centerOn(cursor) }
@@ -435,7 +471,7 @@ FocusScope {
   Text {
     visible: !root.empty
     anchors { left: parent.left; bottom: parent.bottom; margins: 18 }
-    text: (root.deck ? "d-pad  step  ·  A  details  ·  drag or left pad  pan  ·  pinch  zoom  ·  double-tap  whole map"
+    text: (root.deck ? "d-pad  step  ·  A  details  ·  left stick  pan  ·  RT + stick  zoom  ·  L3  whole map"
                      : "hjkl  step  ·  enter  details  ·  drag or scroll  pan  ·  ctrl+scroll or +/-  zoom  ·  0 or double-click  whole map  ·  f  follow")
       + (!root.deck && root.follow ? " (on)" : "") + (!root.deck && root.tasks.length > 1 ? "  ·  [ ]  task" : "")
     color: Theme.fg_secondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSize - (root.deck ? 0 : 2)

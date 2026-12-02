@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import QtTest
 import "."
 ShellRoot {
   id: test
@@ -9,6 +10,8 @@ ShellRoot {
   property bool failed: false
   property point expect
   property size layout
+  TestEvent { id: input }
+  property real held
   function fail(message) { failed = true; throw new Error(message) }
   QtObject {
     id: fake
@@ -91,8 +94,26 @@ ShellRoot {
           test.fail("zoom should scale the map like a vector drawing, never re-lay it out: " + test.layout + " became " + c.width + "x" + c.height)
         if (Math.abs(q.x - test.expect.x) > 2 || Math.abs(q.y - test.expect.y) > 2)
           test.fail("zoom should stay anchored where it happened: expected " + test.expect + " got " + q)
+        test.held = map.camX
+        input.keyPress(Qt.Key_F20, Qt.NoModifier, 0)
       } else if (test.phase === 11) {
-        console.log("PASS: a plan becomes a live node map; edits and progress land on their steps")
+        if (!(map.camX < test.held - 50)) test.fail("holding the Deck stick right should keep panning the map: camX " + test.held + " -> " + map.camX)
+        input.keyRelease(Qt.Key_F20, Qt.NoModifier, 0)
+        test.held = map.camX
+      } else if (test.phase === 12) {
+        if (Math.abs(map.camX - test.held) > 0.5) test.fail("releasing the stick should stop the pan: moved " + (map.camX - test.held))
+        test.held = map.zoom
+        input.keyClick(Qt.Key_F19, Qt.ShiftModifier, 0)
+      } else if (test.phase === 14) {
+        if (Math.abs(map.zoom - Math.min(map.maxZoom, test.held * 1.25)) > 0.01) test.fail("RT + stick up should zoom one step: " + test.held + " -> " + map.zoom)
+        input.keyClick(Qt.Key_F8, Qt.NoModifier, 0)
+      } else if (test.phase === 16) {
+        if (map.follow || map.zoom > 1) test.fail("L3 should show the whole map: follow " + map.follow + " zoom " + map.zoom)
+        input.keyClick(Qt.Key_F8, Qt.NoModifier, 0)
+      } else if (test.phase === 18) {
+        if (!map.follow || Math.abs(map.zoom - 1) > 0.01) test.fail("L3 again should go back to following the working step: follow " + map.follow + " zoom " + map.zoom)
+      } else if (test.phase === 19) {
+        console.log("PASS: a plan becomes a live node map; edits and progress land on their steps; Deck stick, RT zoom and L3 drive it")
       }
       test.phase++
     }
