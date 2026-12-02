@@ -140,8 +140,8 @@ FocusScope {
     var z = _clampZoom(zoom * f)
     glideTo(width / 2 - (width / 2 - camX) * z / zoom, height / 2 - (height / 2 - camY) * z / zoom, z)
   }
-  // Deck left stick arrives as held F17-F20; the XKB layout names them Launch8, Launch9, F19 and MicMute.
-  readonly property var stickKeys: ({ [Qt.Key_Launch8]: [-1, 0], [Qt.Key_MicMute]: [1, 0], [Qt.Key_Launch9]: [0, -1], [Qt.Key_F19]: [0, 1] })
+  // Deck left stick arrives as held F17-F20 (left, down, up, right); RT turns up/down into Shift zoom steps.
+  readonly property var stickKeys: ({ [Qt.Key_F17]: [-1, 0], [Qt.Key_F20]: [1, 0], [Qt.Key_F18]: [0, -1], [Qt.Key_F19]: [0, 1] })
   property int stickX: 0
   property int stickY: 0
   onActiveFocusChanged: if (!activeFocus) { stickX = 0; stickY = 0 }
