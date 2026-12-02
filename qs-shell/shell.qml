@@ -140,7 +140,7 @@ ShellRoot {
       mapCache.insert(0, { key: sid })
       if (mapCache.count > 6) mapCache.remove(6)
     }
-    onMapActiveChanged: noteMap()
+    onMapActiveChanged: { noteMap(); if (win.pane === "nvim") Qt.callLater(win.focusLeftPane) }
     Connections { target: rail; function onSelectedRawChanged() { win.noteMap() } }
     function focusLeftPane() {
       if (activityActive) activityPage.forceActiveFocus()
