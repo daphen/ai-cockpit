@@ -18,6 +18,61 @@ FocusScope {
   property var answerSendingFor: sid => false
   property double statusClock: Date.now()
   Timer { interval: 15000; repeat: true; running: root.enabled && root.showSessions; onTriggered: root.statusClock = Date.now() }
+  property var reapStatus: ({})
+  property string _reapPollExtra: ""
+  readonly property var _reapUnits: {
+    var seen = {}, out = []
+    for (var i = 0; i < workers.length; i++) {
+      var s = workers[i]
+      var u = "cockpit-reap-" + s.name
+      var st = reapStatus[u]
+      if ((s.scope === "work" && ticketState(s.name).action === "reap") || (st && st.state)) {
+        if (!seen[u]) { seen[u] = true; out.push(u) }
+      }
+    }
+    if (_reapPollExtra && !seen[_reapPollExtra]) out.push(_reapPollExtra)
+    return out
+  }
+  readonly property bool _anyReaping: {
+    for (var k in reapStatus) {
+      var st = reapStatus[k] && reapStatus[k].state
+      if (st === "active" || st === "activating") return true
+    }
+    return false
+  }
+  function pollReapNow(unit) {
+    if (unit) _reapPollExtra = unit
+    if (!reapBatchPoll.running && _reapUnits.length > 0) reapBatchPoll.running = true
+  }
+  Process {
+    id: reapBatchPoll
+    command: ["sh", "-c",
+      'for u in "$@"; do st=$(systemctl --user is-active "$u" 2>/dev/null || true); ' +
+      'if [ "$st" = "inactive" ] || [ -z "$st" ]; then printf "%s\\t\\t\\n" "$u"; ' +
+      'else line=$(journalctl --user -u "$u" -n 20 -o cat --no-pager 2>/dev/null | grep -v -e "^$u" -e "^Started \\[systemd-run\\]" -e "^: exit status" | tail -n 1); ' +
+      'printf "%s\\t%s\\t%s\\n" "$u" "$st" "$line"; fi; done',
+      "sh"].concat(root._reapUnits)
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var next = Object.assign({}, root.reapStatus)
+        var lines = text.split("\n")
+        for (var i = 0; i < lines.length; i++) {
+          if (!lines[i]) continue
+          var parts = lines[i].split("\t")
+          var u = parts[0], st = parts[1] || "", line = parts.slice(2).join("\t").trim()
+          if (u) next[u] = { state: st === "inactive" ? "" : st, line: line }
+        }
+        root._reapPollExtra = ""
+        root.reapStatus = next
+      }
+    }
+  }
+  Timer {
+    interval: root._anyReaping ? 1500 : 10000
+    running: root.enabled && root.showSessions && root._reapUnits.length > 0
+    repeat: true; triggeredOnStart: true
+    onTriggered: if (!reapBatchPoll.running) reapBatchPoll.running = true
+  }
   property var activityLabelFor: sid => "idle"
   property var taskFor: sid => ""
   property string homeTab: "sessions"
@@ -459,8 +514,9 @@ FocusScope {
             property bool actionError: false
             Timer { id: disarm; interval: 4000; onTriggered: sessionCard.actionArmed = false }
             readonly property string reapUnit: "cockpit-reap-" + modelData
-            property string reapState: ""
-            property string reapLine: ""
+            readonly property var _reapInfo: root.reapStatus[reapUnit] || null
+            readonly property string reapState: _reapInfo ? _reapInfo.state : ""
+            readonly property string reapLine: _reapInfo ? _reapInfo.line : ""
             readonly property bool reaping: reapState === "active" || reapState === "activating" || reapStart.running
             Process {
               id: reapStart
@@ -470,25 +526,8 @@ FocusScope {
               stderr: StdioCollector { id: reapStartErr }
               onExited: code => {
                 if (code !== 0) { sessionCard.actionError = true; sessionCard.actionMessage = "Reap did not start: " + reapStartErr.text.trim() }
-                reapPoll.running = true
+                root.pollReapNow(sessionCard.reapUnit)
               }
-            }
-            Process {
-              id: reapPoll
-              command: ["sh", "-c", 'systemctl --user is-active "$1"; journalctl --user -u "$1" -n 20 -o cat --no-pager 2>/dev/null | grep -v -e "^$1" -e "^Started \\[systemd-run\\]" -e "^: exit status" | tail -n 1', "sh", sessionCard.reapUnit]
-              stdout: StdioCollector {
-                onStreamFinished: {
-                  var lines = text.trim().split("\n")
-                  sessionCard.reapState = lines[0] === "inactive" ? "" : lines[0]
-                  sessionCard.reapLine = lines.slice(1).join(" ").trim()
-                }
-              }
-            }
-            Timer {
-              interval: sessionCard.reaping ? 1500 : 10000
-              running: sessionCard.action === "reap" || sessionCard.reapState !== ""
-              repeat: true; triggeredOnStart: true
-              onTriggered: if (!reapStart.running) reapPoll.running = true
             }
             property string claudeRequestedFor: ""
             Process {

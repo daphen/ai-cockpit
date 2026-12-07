@@ -6,6 +6,8 @@ import Quickshell
 import Quickshell.Io
 import QsLib
 import Heidr
+import "SyntaxHighlight.js" as Syntax
+import "RailFormat.js" as RailFmt
 
 // The agent rail: roster (from agentd) + activity feed + composer.
 // Vim nav (dsqrd model): j/k move the roster cursor, Enter selects the session
@@ -376,17 +378,7 @@ Item {
   // Fuzzy subsequence match, ranked: exact prefix first, then earliest-and-tightest
   // run of matched letters. Prefix-only matching meant `/plan` never found
   // `skill:plan-ticket`, and the skills are the long names you least want to type.
-  function _fuzzyScore(cand, q) {
-    if (!q.length) return 0
-    var c = cand.toLowerCase(), i = 0, first = -1, last = -1
-    for (var k = 0; k < c.length && i < q.length; k++) {
-      if (c[k] === q[i]) { if (first < 0) first = k; last = k; i++ }
-    }
-    if (i < q.length) return -1                       // not a subsequence
-    if (c.indexOf(q) === 0) return 1000               // exact prefix wins outright
-    var spread = last - first + 1
-    return 500 - first * 4 - (spread - q.length) * 2  // early + tight scores higher
-  }
+  function _fuzzyScore(cand, q) { return RailFmt.fuzzyScore(cand, q) }
   readonly property var commandMatches: {
     var t = String(composerText || "")
     if (t.charAt(0) !== "/") return []
@@ -684,19 +676,7 @@ Item {
     return out
   }
   function _isShell(entry) { return entry.tool === "bash" || entry.tool === "shell" }
-  // A shell command's first line without output plumbing (redirects, a trailing tail/head); quoted text is kept.
-  function commandTitle(command) {
-    var line = String(command || "").split("\n")[0].replace(/^\s*bash\s+/, "")
-    var tokens = line.match(/\d?>>?&\d|&>>?|(?:[^\s"';|&]+|"(?:[^"\\]|\\.)*"?|'[^']*'?)+|&&|\|\||[;|&]/g) || [], kept = []
-    for (var i = 0; i < tokens.length; i++) {
-      var token = tokens[i]
-      if (/^(?:;|\||&&)$/.test(token) && /^(?:tail|head)$/.test(tokens[i + 1] || "")) break
-      if (/^(?:\d|&)?>>?$/.test(token)) { i++; continue }
-      if (/^(?:\d?>>?&\d|(?:\d|&)?>>?[^&"'][^"']*)$/.test(token)) continue
-      kept.push(token)
-    }
-    return kept.join(" ") || line
-  }
+  function commandTitle(command) { return RailFmt.commandTitle(command) }
   property var _jsonCache: new Map()
   function _parseJson(text) {
     if (!text) return ({})
@@ -834,28 +814,8 @@ Item {
     return details && details.diff ? String(details.diff) : ""
   }
   function entryDiff(entry) { return entry.diffs ? entry.diffs.join("\n     ...\n") : editDiff(entry) }
-  // pi diff lines: a +/-/space marker, a padded line number, then the content; "     ..." marks a gap.
-  function diffRows(text) {
-    return String(text || "").split("\n").filter(line => line.length).map(function(line) {
-      var match = line.match(/^([+\- ])\s*(\d*)\s?(.*)$/)
-      return match ? { sign: match[1], number: match[2], text: match[3] } : { sign: " ", number: "", text: line }
-    })
-  }
-  readonly property var codeKeywords: ({
-    js: "async await break case catch class const continue default delete do else export extends false finally for function if import in instanceof let new null of property readonly return signal static super switch this throw true try typeof undefined var void while yield",
-    nix: "assert else false if import in inherit let null rec then true with",
-    lua: "and break do else elseif end false for function goto if in local nil not or repeat return then true until while",
-    py: "False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield",
-    sh: "case do done elif else esac export fi for function if in local return then while",
-    c: "auto bool break case char class const continue default defer do else enum fn for func go if impl int let long match mod mut namespace override package pub return self static struct switch trait true type typedef use var virtual void where while"
-  })
-  function codeLanguage(path) {
-    var ext = String(path || "").split(".").pop().toLowerCase()
-    if (["js", "mjs", "cjs", "ts", "tsx", "jsx", "qml", "json"].indexOf(ext) >= 0) return "js"
-    if (["sh", "bash", "zsh", "fish"].indexOf(ext) >= 0) return "sh"
-    if (["c", "h", "cc", "cpp", "hpp", "rs", "go", "java", "kt", "swift", "cs"].indexOf(ext) >= 0) return "c"
-    return ["nix", "lua", "py"].indexOf(ext) >= 0 ? ext : ""
-  }
+  function diffRows(text) { return Syntax.diffRows(text) }
+  function codeLanguage(path) { return Syntax.codeLanguage(path) }
   // Home-relative or session-relative path with the directory dimmed and the file name bright.
   function pathMarkup(path) {
     var shown = String(path || "")
@@ -866,34 +826,8 @@ Item {
       : "<font color=\"" + Theme.fg_muted + "\">" + _styledText(shown.slice(0, cut + 1)) + "</font>" + _styledText(shown.slice(cut + 1))
   }
   readonly property string homeDir: Quickshell.env("HOME") || ""
-  function _styledText(text) {
-    return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\t/g, "   ").replace(/ /g, "&nbsp;")
-  }
-  // One line of code as StyledText in the Neovim theme's Comment/String/Number/Boolean/Keyword/Function/Operator/Type colors. Deliberately lexical, not a parser.
-  function highlightCode(text, language) {
-    text = String(text || "")
-    if (!language) return _styledText(text)
-    var comment = language === "lua" ? "--.*" : ["nix", "sh", "py"].indexOf(language) >= 0 ? "#.*" : "//.*"
-    var token = new RegExp("(" + comment + ")|(\"(?:[^\"\\\\]|\\\\.)*\"?|'(?:[^'\\\\]|\\\\.)*'?|`[^`]*`?)|\\b(\\d[\\w.]*)|\\b(true|false|null|nil|None|True|False|undefined|nullptr)\\b"
-      + "|\\b(function|def|func|fn)(\\s+)([A-Za-z_$][\\w$]*)"
-      + (language === "js" ? "|\\b(string|int|bool|real|var|color|list|double|url)\\b(?=\\s+\\w+\\s*:)" : "|(\\b\\B)")
-      + "|\\b(" + codeKeywords[language].split(" ").join("|") + ")\\b"
-      + (language === "js" ? "|(\\.\\s*)?\\b([A-Z][A-Za-z0-9_]*[a-z]\\w*)\\b(?!\\s*\\()" : "|(\\b\\B)(\\b\\B)")
-      + (language === "sh" ? "" : "|([=+\\-*/%<>!&|^~?]+)"), "g")
-    var out = "", last = 0, match
-    while ((match = token.exec(text)) !== null) {
-      if (!match[0].length) { token.lastIndex++; continue }
-      var piece
-      if (match[10] !== undefined && match[10] !== "") piece = _styledText(match[0])
-      else if (match[5]) piece = "<font color=\"" + Theme.syntaxKeyword + "\">" + match[5] + "</font>" + _styledText(match[6])
-        + "<font color=\"" + Theme.syntaxFunction + "\">" + _styledText(match[7]) + "</font>"
-      else piece = "<font color=\"" + (match[1] ? Theme.syntaxComment : match[2] ? Theme.syntaxString : match[3] ? Theme.syntaxNumber
-        : match[4] ? Theme.syntaxBoolean : match[8] || match[11] ? Theme.syntaxType : match[12] ? Theme.syntaxOperator : Theme.syntaxKeyword) + "\">" + _styledText(match[0]) + "</font>"
-      out += _styledText(text.slice(last, match.index)) + (match[1] ? "<i>" + piece + "</i>" : piece)
-      last = token.lastIndex
-    }
-    return out + _styledText(text.slice(last))
-  }
+  function _styledText(text) { return Syntax.styledText(text) }
+  function highlightCode(text, language) { return Syntax.highlightCode(text, language, Theme) }
   function _attemptKey(entry) {
     return entry.kind === "edit" ? "edit:" + String(entry.path || "") : String(entry.tool || "") + ":" + String(entry.command || entry.text || "")
   }
@@ -910,42 +844,10 @@ Item {
     return rows.some(row => (row.runs || [row]).some(run => unresolved.indexOf(run) >= 0)
       || (!row.failed && !sourceTool(row) && ["read", "read_file", "ls", "list", "glob", "find"].indexOf(row.tool) < 0))
   }
-  function sourceTool(entry) {
-    return ["read", "read_file", "edit", "write", "create", "str_replace", "grep", "ripgrep", "search_files"].indexOf(entry.tool) >= 0
-      || ((entry.tool === "bash" || entry.tool === "shell") && /^\s*(?:rg|grep|cat|sed|head|awk|git\s+(?:diff|show))\b/.test(entry.command || ""))
-  }
-  function plainToolText(text) {
-    return String(text || "").replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g, "")
-      .replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "")
-  }
-  function errorText(entry) {
-    var text = plainToolText(entry.result), lines = text.split("\n").filter(line => line.trim().length)
-    var first = text.match(/(\{[\s\S]*\})/), message = "", status = "", title = ""
-    if (first) {
-      try {
-        var data = JSON.parse(first[1])
-        message = typeof data.message === "string" ? data.message : ""
-        title = typeof data.error === "string" ? data.error.replace(/_/g, " ") : ""
-        if (title) title = title.charAt(0).toUpperCase() + title.slice(1)
-        if (data.status) status = "HTTP " + data.status
-      } catch (error) {}
-    }
-    if (!message) {
-      var diagnostic = lines.filter(line => /^\s*(?:(?:\w+\.)*\w*Error:|(?:WARN|ERROR)\b.*?Error:|fatal:|gh:|bash:|Permission denied|Tool call .*not executed|edits\[\d+\]|Found \d+ occurrences|could not|cannot|timed out|not found)/i.test(line))
-      if (diagnostic.length) message = diagnostic[diagnostic.length - 1].replace(/^.*?Error:\s*/i, "")
-    }
-    if (!message && !first && !sourceTool(entry) && entry.tool !== "bash" && entry.tool !== "shell") message = lines[0] || ""
-    if (!message) message = "Command failed"
-    var code = text.match(/Command exited with code\s+(-?\d+)/)
-    var details = _parseJson(entry.detailsText)
-    var exitCode = details.exitCode !== undefined ? details.exitCode : code ? Number(code[1]) : undefined
-    return (title ? title + "\n" : "") + [message, status, exitCode !== undefined ? "Exit code " + exitCode : ""].filter(value => value.length).join(" · ")
-  }
-  function errorDetails(entry) {
-    var match = plainToolText(entry.result).match(/(\{[\s\S]*\})/)
-    if (!match) return ""
-    try { return JSON.stringify(JSON.parse(match[1]), null, 2) } catch (error) { return "" }
-  }
+  function sourceTool(entry) { return RailFmt.sourceTool(entry) }
+  function plainToolText(text) { return RailFmt.plainToolText(text) }
+  function errorText(entry) { return RailFmt.errorText(entry, _parseJson(entry.detailsText)) }
+  function errorDetails(entry) { return RailFmt.errorDetails(entry) }
   readonly property string sessionUsage: feed.filter(item => item.tool === "usage").map(item => item.text).join("\n")
   function activityFileRefs(item) {
     var out = []
@@ -1648,16 +1550,8 @@ Item {
 
   // Strip worktree prefixes only — never trim after the ticket id: sibling
   // sessions like every-2741-runtime must stay distinguishable from every-2741.
-  function shortName(n) {
-    return String(n).replace(/^lovable\.daphen-/, "").replace(/^daphen-/, "")
-  }
-  function stateLabel(st) {
-    if (st === "streaming") return "working"
-    if (st === "asleep")    return "asleep"
-    if (st === "error")     return "error"
-    if (st === "offline")   return "offline"   // its daemon/tunnel is gone
-    return "idle"
-  }
+  function shortName(n) { return RailFmt.shortName(n) }
+  function stateLabel(st) { return RailFmt.stateLabel(st) }
   // The working orb's hue names the ACTION: reading is calm blue, editing is
   // green (something is changing), running commands is orange (side effects),
   // mcp/asks and thinking (no tool) idle on the default azure -- electric's
@@ -1702,16 +1596,7 @@ Item {
     // selecting an asleep session wakes it automatically.
     return Theme.fg_muted
   }
-  function toolIcon(tool) {
-    if (tool === "info") return "circle-info"
-    if (tool === "mcp" || tool === "agent_read") return "puzzle-piece"
-    if (tool === "read" || tool === "read_file") return "file-content"
-    if (tool === "grep" || tool === "ripgrep" || tool === "search_files"
-        || tool === "glob" || tool === "find") return "magnifier"
-    if (tool === "bash" || tool === "shell") return "keyboard"
-    if (tool === "ask") return "msg-bubble-user"
-    return "gear-2"
-  }
+  function toolIcon(tool) { return RailFmt.toolIcon(tool) }
 
   readonly property var mockFeatured: ({ name: "every-2662", rawName: "every-2662", state: "working 13s", status: "streaming" })
   readonly property var mockRoster: [
@@ -3030,20 +2915,7 @@ Item {
     if (t.kind !== "turn") return t.kind + "|" + String(t.text || t.command || "").length
     return "turn|" + _fingerprint(t.items || [])
   }
-  // JSON.stringify of whole tool outputs on every sync stalled the GUI thread (and every
-  // animation on it) for 100+ ms; long strings are compared by length and samples instead.
-  function _fingerprint(v) {
-    if (v === null || v === undefined) return "~"
-    if (typeof v === "string") {
-      var n = v.length
-      return n <= 96 ? JSON.stringify(v) : "s" + n + ":" + JSON.stringify(v.slice(0, 24) + v.charAt(n >> 2) + v.charAt(n >> 1) + v.charAt(3 * n >> 2) + v.slice(-24))
-    }
-    if (typeof v !== "object") return String(v)
-    var out = Array.isArray(v) ? "[" : "{"
-    if (Array.isArray(v)) for (var i = 0; i < v.length; i++) out += _fingerprint(v[i]) + ","
-    else for (var k in v) out += k + ":" + _fingerprint(v[k]) + ","
-    return out + "]"
-  }
+  function _fingerprint(v) { return RailFmt.fingerprint(v) }
   // Row identity: turns carry a stable key; keyless rows (live pushes, echoes)
   // fall back to kind+text, which never mutates for those kinds.
   function _feedKey(t) {
@@ -3216,14 +3088,8 @@ Item {
   // gives a sequence instead, and since only the newest card auto-expands, the older
   // chunks read as one-line activity summaries.
   readonly property int turnChunk: 12
-  function userMessageStats(text) {
-    var source = String(text || "")
-    return { lines: source.length ? source.split("\n").length : 0, chars: source.length }
-  }
-  function compactUserMessage(text) {
-    var stats = userMessageStats(text)
-    return stats.lines >= 8 || stats.chars >= 800
-  }
+  function userMessageStats(text) { return RailFmt.userMessageStats(text) }
+  function compactUserMessage(text) { return RailFmt.compactUserMessage(text) }
   // Fallback row key when no transcript mid exists (live pushes, streaming
   // turns): derived from CONTENT, so the key survives both index shifts and
   // the live->rebuild swap — index-based keys re-keyed whole stretches and
@@ -5340,66 +5206,6 @@ Item {
       NewSessionButton { id: inlineNew; anchors { right: parent.right; verticalCenter: inlineList.verticalCenter } }
   }
 
-  component InlinePicker: Rectangle {
-    required property var entries
-    required property int choice
-    property string prefix: "/"
-    property string rowIcon: "bolt-lightning"
-    signal picked(int index)
-    width: Math.min(340, parent ? parent.width : 340)
-    height: visible ? Math.min(entries.length * 32 + 8, 248) : 0
-    color: Theme.bg_alt
-    radius: Theme.radius !== undefined ? Theme.radius : 10
-    border.color: Theme.hairline
-    border.width: 1
-    z: 12
-    ListView {
-      id: pickerList
-      ScrollFeel { flick: pickerList }
-      anchors.fill: parent; anchors.margins: 4; clip: true
-      model: entries
-      currentIndex: Math.max(0, Math.min(choice, entries.length - 1))
-      highlightFollowsCurrentItem: false
-      interactive: contentHeight > height
-      boundsBehavior: Flickable.StopAtBounds
-      onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
-      delegate: Rectangle {
-        id: pickerRow
-        required property var modelData
-        required property int index
-        readonly property bool sel: index === pickerList.currentIndex
-        readonly property bool isSkill: String(modelData).indexOf("skill:") === 0
-        width: pickerList.width; height: 32
-        radius: 9
-        color: sel ? Qt.rgba(Theme.fg.r, Theme.fg.g, Theme.fg.b, 0.08)
-             : pickerHover.hovered ? Theme.hover : "transparent"
-        border.width: 1
-        border.color: sel ? Theme.hairline : "transparent"
-        Row {
-          anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 9
-          Item {
-            width: 20; height: 20; anchors.verticalCenter: parent.verticalCenter
-            Icon {
-              anchors.centerIn: parent
-              name: pickerRow.isSkill ? "puzzle-piece" : rowIcon
-              width: 14; height: 14
-              color: pickerRow.sel ? Theme.fg : Theme.fg_muted
-            }
-          }
-          Text {
-            anchors.verticalCenter: parent.verticalCenter
-            text: prefix + modelData
-            color: pickerRow.sel ? Theme.fg : Theme.fg_secondary
-            font.family: Theme.fontFamily; font.pixelSize: rail.fsMeta
-            width: parent.width - 29; elide: Text.ElideMiddle
-          }
-        }
-        HoverHandler { id: pickerHover }
-        TapHandler { onTapped: picked(pickerRow.index) }
-      }
-    }
-  }
-
   Column {
     visible: rail.planMenu !== null
     anchors { left: parent.left; bottom: chin.top; leftMargin: 20; bottomMargin: 6 }
@@ -5409,7 +5215,7 @@ Item {
       objectName: "planActionMenu"
       width: Math.min(420, rail.width - 40)
       entries: rail.planMenu ? rail.planMenu.labels : []
-      choice: rail.planChoice; prefix: ""; rowIcon: "clipboard-check"
+      choice: rail.planChoice; prefix: ""; rowIcon: "clipboard-check"; fontSize: rail.fsMeta
       onPicked: index => rail.choosePlan(index)
     }
   }
@@ -5418,7 +5224,7 @@ Item {
     visible: rail.lifecycleTarget !== null
     anchors { left: parent.left; bottom: chin.top; leftMargin: 20; bottomMargin: 6 }
     width: Math.min(520, rail.width - 40); z: 20
-    entries: rail.lifecycleEntries; choice: 0; prefix: ""; rowIcon: "bolt-lightning"
+    entries: rail.lifecycleEntries; choice: 0; prefix: ""; rowIcon: "bolt-lightning"; fontSize: rail.fsMeta
     onPicked: index => rail.chooseLifecycle(index)
   }
 
@@ -5431,6 +5237,7 @@ Item {
     entries: rail.modelEntries.map(function(m) { return String(m.id) })
     choice: rail.modelCur
     prefix: ""
+    fontSize: rail.fsMeta
     onPicked: index => rail.chooseModel(index)
   }
 
@@ -5440,6 +5247,7 @@ Item {
     anchors { left: parent.left; bottom: chin.top; leftMargin: 20; bottomMargin: 6 }
     width: Math.min(340, parent.width - 40)
     entries: rail.commandMatches
+    fontSize: rail.fsMeta
     choice: rail.slashCur
     onPicked: index => {
       rail.slashCur = index
@@ -6017,43 +5825,6 @@ Item {
       font.family: rail.messageFontFamily; font.pixelSize: rail.fsMeta
     }
   }
-  component MessageHintCap: Item {
-    property string text: ""
-    implicitWidth: Math.max(hintLetter.implicitWidth + 10, 20)
-    implicitHeight: 20
-    width: implicitWidth
-    height: implicitHeight
-    Rectangle {
-      anchors.fill: parent
-      radius: 6
-      border.width: 1
-      border.color: rail.goldAccent
-      gradient: Gradient {
-        orientation: Gradient.Vertical
-        GradientStop { position: 0; color: Theme.mode === "light" ? "#FFFFFF" : "#3B3B3B" }
-        GradientStop { position: 1; color: Theme.mode === "light" ? "#D5D3CF" : "#202020" }
-      }
-      Rectangle {
-        anchors.fill: parent
-        anchors.margins: 2
-        radius: 4
-        gradient: Gradient {
-          orientation: Gradient.Vertical
-          GradientStop { position: 0; color: Theme.mode === "light" ? "#FBFAF8" : "#1A1A1A" }
-          GradientStop { position: 1; color: Theme.mode === "light" ? "#F3F1ED" : "#090909" }
-        }
-      }
-    }
-    Text {
-      id: hintLetter
-      anchors.centerIn: parent
-      text: parent.text.toUpperCase()
-      color: Theme.mode === "light" ? "#242424" : "#FAFAFA"
-      font.family: Theme.fontFamily
-      font.pixelSize: rail.fsMeta - 3
-      font.weight: 600
-    }
-  }
   Component {
     id: inlineAttachmentText
     Item {
@@ -6198,6 +5969,7 @@ Item {
       Repeater {
         model: rail.blockHints(block, rowIndex)
         MessageHintCap {
+          accentColor: rail.goldAccent; fontSize: rail.fsMeta - 3
           readonly property string marker: "\u200B[" + modelData.label + "]\u200B"
           readonly property int markerPos: markdownText.getText(0, markdownText.length).indexOf(marker)
           readonly property rect markerRect: markerPos >= 0 ? markdownText.positionToRectangle(markerPos) : Qt.rect(-100, -100, 0, 0)
@@ -6242,6 +6014,7 @@ Item {
           }
           Item { Layout.fillWidth: true }
           MessageHintCap {
+            accentColor: rail.goldAccent; fontSize: rail.fsMeta - 3
             visible: fence.activeHint !== null
             text: fence.activeHint ? fence.activeHint.label : ""
             TapHandler { onTapped: if (fence.activeHint) rail.hintKey(fence.activeHint.label) }
@@ -6318,6 +6091,7 @@ Item {
         spacing: 8
         Icon { name: "file-content"; width: 13; height: 13; color: mutedColor; Layout.alignment: Qt.AlignVCenter }
         MessageHintCap {
+          accentColor: rail.goldAccent; fontSize: rail.fsMeta - 3
           visible: text.length > 0
           text: rail.fileHintFor(refData.path, rowIndex)
         }
