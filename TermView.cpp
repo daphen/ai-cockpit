@@ -160,6 +160,12 @@ static const rio_rgb_s kDefaultAnsi[16] = {
 
 static inline QColor toQ(const rio_rgb_s &c) { return QColor(c.r, c.g, c.b); }
 static inline QColor toQ(const rio_color_s &c) { return QColor(c.r, c.g, c.b); }
+static inline QRgb toRgb(const rio_rgb_s &c) { return qRgb(c.r, c.g, c.b); }
+static inline QRgb toRgb(const rio_color_s &c) { return qRgb(c.r, c.g, c.b); }
+static inline bool isBatchableAscii(uint32_t cp) {
+  return (cp >= '0' && cp <= '9') || (cp >= 'A' && cp <= 'Z') ||
+         (cp >= 'a' && cp <= 'z') || cp == '_';
+}
 
 // rio-vt StyleFlags (librio.h: rio_cell_s.style_flags bits 0..10).
 enum : uint16_t {
@@ -272,6 +278,7 @@ void TermView::startFrontend() {
   quit_.store(false);
   closed_.store(false);
   kittyCache_.clear();
+  backFrame_ = QImage();
   { std::lock_guard<std::mutex> lk(frameMtx_); frame_ = QImage(); }
   {
     std::lock_guard<std::mutex> lk(g_bridgeMtx);
@@ -518,9 +525,9 @@ void TermView::workerLoop() {
     if (!dirty) continue;
 
     rio_render_state_update(state_);
-    QImage f = renderFrame();
+    renderFrame(backFrame_);
     rio_render_state_reset_dirty(state_);
-    { std::lock_guard<std::mutex> lk(frameMtx_); frame_ = f; }
+    { std::lock_guard<std::mutex> lk(frameMtx_); std::swap(frame_, backFrame_); }
     dirty = false;
     QMetaObject::invokeMethod(this, [this] { update(); }, Qt::QueuedConnection);
 
@@ -572,11 +579,19 @@ void TermView::applyMetrics(qreal dpr) {
   // its advance at 17px, and the mismatch is where fractional cell drift came from.
   fontD_ = font_;
   fontD_.setPixelSize(std::max(1, (int)std::round(font_.pixelSize() * dpr)));
+  fontBoldD_ = fontD_;
+  fontBoldD_.setBold(true);
   iconFontD_ = iconFont_;
   iconFontD_.setPixelSize(fontD_.pixelSize());
   QFontMetricsF dm(fontD_);
+  QFontMetricsF dbm(fontBoldD_);
   const qreal natural = dm.height();
   cellWD_ = std::max(1, (int)std::round(dm.horizontalAdvance(QChar('M'))));
+  const QString tenM = QStringLiteral("MMMMMMMMMM");
+  exactCellAdvance_ =
+    std::abs(dm.horizontalAdvance(QChar('M')) - cellWD_) < 0.01 &&
+    std::abs(dm.horizontalAdvance(tenM) - 10.0 * cellWD_) < 0.05 &&
+    std::abs(dbm.horizontalAdvance(tenM) - 10.0 * cellWD_) < 0.05;
   cellHD_ = std::max(1, (int)std::round(natural * 1.25));   // kitty modify_font cell_height 125%
   ascD_   = (int)std::round(dm.ascent() + (cellHD_ - natural) / 2.0);  // center glyph in cell
   padTD_  = (int)std::round(18 * dpr); padRD_ = (int)std::round(basePadR_ * dpr);
@@ -814,19 +829,17 @@ const QImage *TermView::kittyImage(uint32_t imageId) {
   return &c.img;
 }
 
-QImage TermView::renderFrame() {
+void TermView::renderFrame(QImage &img) {
   // Worker thread. Render into a DPR-aware image (glyphs rasterize at the real
   // density with an identity transform), which paint() then blits 1:1.
   const qreal ratio = wDpr_ > 0 ? wDpr_ : 1.0;
   const int vw = std::max(1, wViewW_), vh = std::max(1, wViewH_);
-  QImage img(QSize(std::max(1, (int)std::round(vw * ratio)),
-                   std::max(1, (int)std::round(vh * ratio))),
-             QImage::Format_RGB32);   // OPAQUE: alpha blending softens glyph edges
-  // IDENTITY transform: the DPR tag is applied after painting ends. Painting through a
-  // scale silently disables font hinting in Qt, which is the root of the softness.
-  img.fill(toQ(colors_.background));   // the bg is repainted below; this seeds an opaque surface
-  QPainter localPainter(&img);
-  QPainter *p = &localPainter;
+  const QSize wantSize(std::max(1, (int)std::round(vw * ratio)),
+                       std::max(1, (int)std::round(vh * ratio)));
+  if (img.size() != wantSize || img.format() != QImage::Format_RGB32 || !img.isDetached())
+    img = QImage(wantSize, QImage::Format_RGB32);   // OPAQUE: alpha blending softens glyph edges
+  else
+    img.setDevicePixelRatio(1.0);   // IDENTITY transform while painting; DPR re-applied at end
 
   // Effective defaults (an app may have OSC-overridden fg/bg/cursor). Cells already
   // follow the override; this is for the pane ground and the cursor.
@@ -834,10 +847,13 @@ QImage TermView::renderFrame() {
   rio_render_state_dynamic_color(state_, 0, &fgD);
   rio_render_state_dynamic_color(state_, 1, &bgD);
   rio_render_state_dynamic_color(state_, 2, &curD);
-  const QColor defFg = toQ(fgD), defBg = toQ(bgD), curColor = toQ(curD);
-  (void)defFg;
+  const QRgb defBgRgb = toRgb(bgD);
+  const QColor defBg = toQ(bgD), curColor = toQ(curD);
+  (void)fgD;
 
-  p->fillRect(QRect(0, 0, img.width(), img.height()), defBg);
+  img.fill(defBgRgb);
+  QPainter localPainter(&img);
+  QPainter *p = &localPainter;
 
   const int lines = std::min<int>(rows_, rio_render_state_lines(state_));
   const int cols  = std::min<int>(cols_, rio_render_state_columns(state_));
@@ -849,42 +865,42 @@ QImage TermView::renderFrame() {
   // can overhang its cell (wide Nerd icons horizontally, descenders vertically);
   // if a neighbor's background were filled after the glyph, it would clip that
   // overhang. Separating the passes lets overhangs survive.
-  struct Glyph { qreal x, y; uint32_t cp; QColor fg; uint16_t flags; QString cluster; };
-  std::vector<Glyph> glyphs;
+  glyphs_.clear();
+  if (glyphs_.capacity() < (size_t)lines * cols) glyphs_.reserve((size_t)lines * cols);
   // Run state for merged background fills (see the fill below).
-  bool runActive = false; QColor runColor; int runRow = -1, runStartCol = 0, runEndCol = -1;
-  glyphs.reserve((size_t)lines * cols);
+  bool runActive = false; QRgb runColor = 0; int runRow = -1, runStartCol = 0, runEndCol = -1;
 
   for (int row = 0; row < lines; ++row) {
+    const qreal y = padTD_ + row * cellHD_;
     for (int col = 0; col < cols; ++col) {
       const rio_cell_s cell = rio_render_state_cell(state_, (uint16_t)row, (uint16_t)col);
       // librio resolves every color (named, indexed, RGB) to r/g/b for us; only the
       // attribute effects that depend on the pair stay host-side.
-      QColor fg = toQ(cell.fg);
-      QColor effBg = toQ(cell.bg);
+      QRgb fg = toRgb(cell.fg);
+      QRgb effBg = toRgb(cell.bg);
       if (cell.style_flags & kStyleInverse) std::swap(fg, effBg);
-      if (cell.style_flags & kStyleDim) fg = QColor((fg.red() + effBg.red()) / 2,
-                                                    (fg.green() + effBg.green()) / 2,
-                                                    (fg.blue() + effBg.blue()) / 2);
+      if (cell.style_flags & kStyleDim)
+        fg = qRgb((qRed(fg) + qRed(effBg)) >> 1,
+                  (qGreen(fg) + qGreen(effBg)) >> 1,
+                  (qBlue(fg) + qBlue(effBg)) >> 1);
 
-      const qreal x = padLD_ + col * cellWD_, y = padTD_ + row * cellHD_;
       // Backgrounds accumulate into RUNS instead of one rect per cell. Per-cell fills
       // leave a hairline seam wherever a cell edge lands off the device-pixel grid, which
       // is what striped the markdown heading blocks with vertical gaps. One rect per run
       // of identical colour has no interior edges to seam, and draws far less.
-      if (effBg != defBg) {
+      if (effBg != defBgRgb) {
         if (runActive && effBg == runColor && runRow == row && col == runEndCol + 1) {
           runEndCol = col;                       // extend
         } else {
           if (runActive)
             p->fillRect(padLD_ + runStartCol * cellWD_, padTD_ + runRow * cellHD_,
-                        (runEndCol - runStartCol + 1) * cellWD_, cellHD_, runColor);
+                        (runEndCol - runStartCol + 1) * cellWD_, cellHD_, QColor::fromRgb(runColor));
           runActive = true; runColor = effBg; runRow = row;
           runStartCol = col; runEndCol = col;
         }
       } else if (runActive) {
         p->fillRect(padLD_ + runStartCol * cellWD_, padTD_ + runRow * cellHD_,
-                    (runEndCol - runStartCol + 1) * cellWD_, cellHD_, runColor);
+                    (runEndCol - runStartCol + 1) * cellWD_, cellHD_, QColor::fromRgb(runColor));
         runActive = false;
       }
 
@@ -897,7 +913,8 @@ QImage TermView::renderFrame() {
       // encodes the image id — as a coloured block that then showed through every
       // transparent pixel of the image (the nvim masthead came out hatched).
       if (cell.codepoint == 0x10EEEEu) continue;
-      Glyph g{x, y, hasText ? cell.codepoint : 0u, fg, cell.style_flags, QString()};
+      const qreal x = padLD_ + col * cellWD_;
+      Glyph g{x, y, row, col, hasText ? cell.codepoint : 0u, fg, cell.style_flags, QString()};
       if (hasText && (cell.style_flags & RIO_CELL_HAS_CLUSTER)) {
         // Combining marks / grapheme clusters: draw the whole cluster, not the base.
         uint32_t buf[16];
@@ -906,42 +923,84 @@ QImage TermView::renderFrame() {
           g.cluster = QString::fromUcs4(reinterpret_cast<const char32_t *>(buf),
                                         (int)std::min<size_t>(n, 16));
       }
-      glyphs.push_back(std::move(g));
+      glyphs_.push_back(std::move(g));
     }
   }
 
   if (runActive)                                  // flush a run that ended at the last cell
     p->fillRect(padLD_ + runStartCol * cellWD_, padTD_ + runRow * cellHD_,
-                (runEndCol - runStartCol + 1) * cellWD_, cellHD_, runColor);
+                (runEndCol - runStartCol + 1) * cellWD_, cellHD_, QColor::fromRgb(runColor));
 
-  for (const Glyph &g : glyphs) {
+  int curFontKind = 0;   // 1 = regular, 2 = bold, 3 = icon
+  bool hasPen = false;
+  QRgb curPen = 0;
+  QString singleChar(1, QChar(' '));
+  QString runBuf;
+  runBuf.reserve(cols);
+
+  const size_t glyphCount = glyphs_.size();
+  for (size_t gi = 0; gi < glyphCount; ++gi) {
+    const Glyph &g = glyphs_[gi];
     if (g.cp) {
-      if (g.cp >= 0x2500 && g.cp <= 0x257F && drawBoxChar(p, g.x, g.y, g.cp, g.fg))
+      if (g.cp >= 0x2500 && g.cp <= 0x257F && drawBoxChar(p, g.x, g.y, g.cp, QColor::fromRgb(g.fg)))
         continue;  // procedural box-drawing fills the cell; skip the glyph
-      if (g.cp >= 0x2580 && g.cp <= 0x259F && drawBlockChar(p, g.x, g.y, g.cp, g.fg))
+      if (g.cp >= 0x2580 && g.cp <= 0x259F && drawBlockChar(p, g.x, g.y, g.cp, QColor::fromRgb(g.fg)))
         continue;  // procedural block elements fill the cell; skip the glyph
-      if (g.cp >= 0xE0B0 && g.cp <= 0xE0B7 && drawPowerline(p, g.x, g.y, g.cp, g.fg))
+      if (g.cp >= 0xE0B0 && g.cp <= 0xE0B7 && drawPowerline(p, g.x, g.y, g.cp, QColor::fromRgb(g.fg)))
         continue;  // procedural powerline separators (smooth, seamless)
       // U+E000-U+E4FF = the QsIcons range (see the ctor); everything else uses the
       // text face. Mirrors kitty's symbol_map so the rail's icons match the editor's.
       const bool isIcon = g.cp >= 0xE000 && g.cp <= 0xE4FF;
-      QFont f = isIcon ? iconFontD_ : fontD_;
-      if (!isIcon) f.setBold(g.flags & kStyleBold);
-      // Italics off entirely: the GeistMono italic face slants past the cell's
-      // right edge and gets clipped, so render italic-attributed cells upright.
-      p->setFont(f);
-      p->setPen(g.fg);
-      p->drawText(QPointF(g.x, g.y + ascD_),
-                  g.cluster.isEmpty()
-                    ? QString::fromUcs4(reinterpret_cast<const char32_t *>(&g.cp), 1)
-                    : g.cluster);
+      const int wantFont = isIcon ? 3 : ((g.flags & kStyleBold) ? 2 : 1);
+      if (curFontKind != wantFont) {
+        p->setFont(wantFont == 3 ? iconFontD_ : (wantFont == 2 ? fontBoldD_ : fontD_));
+        curFontKind = wantFont;
+      }
+      if (!hasPen || curPen != g.fg) {
+        p->setPen(QColor::fromRgb(g.fg));
+        curPen = g.fg;
+        hasPen = true;
+      }
+      if (exactCellAdvance_ && !isIcon && g.cluster.isEmpty() && isBatchableAscii(g.cp)) {
+        runBuf.clear();
+        runBuf.append(QChar(static_cast<char16_t>(g.cp)));
+        size_t end = gi;
+        while (end + 1 < glyphCount) {
+          const Glyph &nx = glyphs_[end + 1];
+          if (nx.row != g.row || nx.col != glyphs_[end].col + 1 ||
+              nx.fg != g.fg || (nx.flags & kStyleBold) != (g.flags & kStyleBold) ||
+              !nx.cluster.isEmpty() || !isBatchableAscii(nx.cp))
+            break;
+          runBuf.append(QChar(static_cast<char16_t>(nx.cp)));
+          ++end;
+        }
+        p->drawText(QPointF(g.x, g.y + ascD_), runBuf);
+        for (size_t k = gi; k <= end; ++k) {
+          const Glyph &dk = glyphs_[k];
+          if (dk.flags & kStyleUnderlineAny)
+            p->fillRect(QRectF(dk.x, std::min<qreal>(dk.y + ascD_ + thin, dk.y + cellHD_ - thin), cellWD_, thin), QColor::fromRgb(dk.fg));
+          if (dk.flags & kStyleStrikeout)
+            p->fillRect(QRectF(dk.x, dk.y + std::round(ascD_ * 0.66), cellWD_, thin), QColor::fromRgb(dk.fg));
+        }
+        gi = end;
+        continue;
+      }
+      if (!g.cluster.isEmpty()) {
+        p->drawText(QPointF(g.x, g.y + ascD_), g.cluster);
+      } else if (g.cp <= 0xFFFFu) {
+        singleChar[0] = QChar(static_cast<char16_t>(g.cp));
+        p->drawText(QPointF(g.x, g.y + ascD_), singleChar);
+      } else {
+        p->drawText(QPointF(g.x, g.y + ascD_),
+                    QString::fromUcs4(reinterpret_cast<const char32_t *>(&g.cp), 1));
+      }
     }
     // Decorations: one style of underline (nvim's spell/diagnostic marks) and
     // strikeout, both a logical pixel thick, kept inside the cell.
     if (g.flags & kStyleUnderlineAny)
-      p->fillRect(QRectF(g.x, std::min<qreal>(g.y + ascD_ + thin, g.y + cellHD_ - thin), cellWD_, thin), g.fg);
+      p->fillRect(QRectF(g.x, std::min<qreal>(g.y + ascD_ + thin, g.y + cellHD_ - thin), cellWD_, thin), QColor::fromRgb(g.fg));
     if (g.flags & kStyleStrikeout)
-      p->fillRect(QRectF(g.x, g.y + std::round(ascD_ * 0.66), cellWD_, thin), g.fg);
+      p->fillRect(QRectF(g.x, g.y + std::round(ascD_ * 0.66), cellWD_, thin), QColor::fromRgb(g.fg));
   }
 
   // Cursor: honor the app's requested shape (nvim swaps block/beam by mode); librio
@@ -1020,7 +1079,6 @@ QImage TermView::renderFrame() {
 
   localPainter.end();
   img.setDevicePixelRatio(ratio);   // paint() blits this 1:1 onto the item texture
-  return img;
 }
 
 // Report the key as the platform delivered it; librio decides what the terminal

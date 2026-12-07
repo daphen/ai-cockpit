@@ -140,6 +140,12 @@ Item {
   // removal): the tail — usually the LIVE row — was destroyed and re-created a
   // beat later, which is a blink. Matching by identity instead means insertions
   // and removals touch exactly the rows that appeared or vanished.
+  function _snapshotRow(row) {
+    if (!row || typeof row !== "object") return row
+    var copy = Object.assign({}, row)
+    if (Array.isArray(row.items)) copy.items = row.items.map(function (it) { return it && typeof it === "object" ? Object.assign({}, it) : it })
+    return copy
+  }
   function _reconcileKeyed(model, arr, keyOf, sigOf) {
     var want = {}
     for (var a = 0; a < arr.length; a++) want[keyOf(arr[a])] = true
@@ -147,7 +153,7 @@ Item {
       var k = keyOf(arr[i]), sig = sigOf(arr[i])
       if (i < model.count && model.get(i).k === k) {
         if (model.get(i).sig !== sig) {
-          model.setProperty(i, "d", JSON.parse(JSON.stringify(arr[i])))
+          model.setProperty(i, "d", _snapshotRow(arr[i]))
           model.setProperty(i, "sig", sig)
         }
         continue
@@ -158,9 +164,9 @@ Item {
       // A vanished key in this slot is the same row renamed (a streamed row's
       // temporary id replaced by its transcript id): re-key it, don't recreate it.
       else if (i < model.count && !want[model.get(i).k]) model.setProperty(i, "k", k)
-      else model.insert(i, { d: JSON.parse(JSON.stringify(arr[i])), sig: sig, k: k })
+      else model.insert(i, { d: _snapshotRow(arr[i]), sig: sig, k: k })
       if (model.get(i).sig !== sig || found >= 0) {
-        model.setProperty(i, "d", JSON.parse(JSON.stringify(arr[i])))
+        model.setProperty(i, "d", _snapshotRow(arr[i]))
         model.setProperty(i, "sig", sig)
       }
     }
@@ -691,9 +697,20 @@ Item {
     }
     return kept.join(" ") || line
   }
+  property var _jsonCache: new Map()
+  function _parseJson(text) {
+    if (!text) return ({})
+    var hit = _jsonCache.get(text)
+    if (hit !== undefined) return hit
+    var parsed = ({})
+    try { parsed = JSON.parse(text) || ({}) } catch (error) {}
+    if (_jsonCache.size >= 256) _jsonCache.clear()
+    _jsonCache.set(text, parsed)
+    return parsed
+  }
   function toolFiles(entry) {
     var out = entry.path ? [String(entry.path)] : []
-    var args = JSON.parse(entry.argumentsText || "{}"), argumentPath = args.path || args.file_path || args.filePath
+    var args = _parseJson(entry.argumentsText), argumentPath = args.path || args.file_path || args.filePath
     if (argumentPath && out.indexOf(String(argumentPath)) < 0) out.push(String(argumentPath))
     if (entry.kind === "edit" || entry.tool === "read" || entry.tool === "read_file") return out
     var source = String(entry.result || "") + "\n" + String(entry.argumentsText || "")
@@ -808,16 +825,13 @@ Item {
   }
   readonly property int diffPreviewLines: 40
   function readRange(entry) {
-    var args = {}
-    try { args = JSON.parse(entry.argumentsText || "{}") } catch (error) {}
+    var args = _parseJson(entry.argumentsText)
     var first = Number(args.offset) || 0, count = Number(args.limit) || 0
     return first || count ? ":" + (first || 1) + (count ? "-" + ((first || 1) + count - 1) : "+") : ""
   }
   function editDiff(entry) {
-    try {
-      var details = JSON.parse(entry.detailsText || "{}")
-      return details && details.diff ? String(details.diff) : ""
-    } catch (error) { return "" }
+    var details = _parseJson(entry.detailsText)
+    return details && details.diff ? String(details.diff) : ""
   }
   function entryDiff(entry) { return entry.diffs ? entry.diffs.join("\n     ...\n") : editDiff(entry) }
   // pi diff lines: a +/-/space marker, a padded line number, then the content; "     ..." marks a gap.
@@ -923,7 +937,7 @@ Item {
     if (!message && !first && !sourceTool(entry) && entry.tool !== "bash" && entry.tool !== "shell") message = lines[0] || ""
     if (!message) message = "Command failed"
     var code = text.match(/Command exited with code\s+(-?\d+)/)
-    var details = entry.detailsText ? JSON.parse(entry.detailsText) : {}
+    var details = _parseJson(entry.detailsText)
     var exitCode = details.exitCode !== undefined ? details.exitCode : code ? Number(code[1]) : undefined
     return (title ? title + "\n" : "") + [message, status, exitCode !== undefined ? "Exit code " + exitCode : ""].filter(value => value.length).join(" · ")
   }
@@ -1650,7 +1664,9 @@ Item {
   // blue-violet read purple in the aurora orb and was voted out.
   // 1s heartbeat for elapsed-time displays (running tool call duration).
   property int nowTick: 0
-  Timer { interval: 1000; repeat: true; running: true; onTriggered: rail.nowTick++ }
+  readonly property bool _needsClock: !!agentd && agentd.curToolGen >= 0 && agentd.pendingGen >= 0 &&
+    (agentd.isInterrupting(selectedRaw) || agentd.compactingSince(selectedRaw) > 0 || agentd.curToolLiveFor(selectedRaw))
+  Timer { interval: 1000; repeat: true; running: rail._needsClock; onTriggered: rail.nowTick++ }
   // "<tool> · 1m32" for the RUNNING tool call, ticking; "" when idle.
   function runningToolLabel(sid) {
     nowTick
@@ -3058,7 +3074,7 @@ Item {
         var it = feedView.itemAtIndex(j)
         if (it && it.y + it.height > feedView.contentY) _keep = { it: it, off: it.y - feedView.contentY }
       }
-    if (i >= 0) { feedModel.insert(0, { d: JSON.parse(JSON.stringify(arr[i])), sig: _turnSig(arr[i]), k: _feedKey(arr[i]) }); _settleTop() }
+    if (i >= 0) { feedModel.insert(0, { d: _snapshotRow(arr[i]), sig: _turnSig(arr[i]), k: _feedKey(arr[i]) }); _settleTop() }
     _holdKeep()
     _feedShown++
     if (_feedShown >= arr.length) _feedShown = -1
@@ -3109,7 +3125,7 @@ Item {
       // switch) instead of a visible card per frame. Older cards fill in afterwards.
       var n = 0
       for (var a = arr.length - 1; a >= 0; a--) {
-        feedModel.insert(0, { d: JSON.parse(JSON.stringify(arr[a])), sig: _turnSig(arr[a]), k: _feedKey(arr[a]) })
+        feedModel.insert(0, { d: _snapshotRow(arr[a]), sig: _turnSig(arr[a]), k: _feedKey(arr[a]) })
         n++
         _settleTop()
         if (feedView.contentHeight >= feedView.height + feedView.spacing) break

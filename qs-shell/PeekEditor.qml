@@ -46,7 +46,7 @@ Item {
   Process {
     id: server
     running: peek.warm
-    command: ["nvim", "--headless", "--listen", peek.socket, "-c",
+    command: ["setpriv", "--pdeathsig", "TERM", "--", "nvim", "--headless", "--listen", peek.socket, "-c",
       "lua local f = " + JSON.stringify(peek.closeFile) + "; vim.fn.writefile({}, f); vim.o.swapfile = false; vim.o.hidden = true; vim.opt.shortmess:append('IA')"
         + "; vim.keymap.set('n', 'q', function() if vim.bo.modified then vim.notify('Unsaved changes: :w to save, :e! to drop', vim.log.levels.WARN) return end"
         + " vim.fn.writefile({tostring(vim.uv.hrtime())}, f) end)"]
@@ -55,6 +55,7 @@ Item {
     // A reload starts the new peek before the old one exits, so the socket can be briefly taken.
     onRunningChanged: if (!running && peek.warm) restart.start()
   }
+  Component.onDestruction: { peek.warm = false; server.running = false }
   Timer { id: restart; interval: 500; onTriggered: server.running = true }
   Process {
     id: opener

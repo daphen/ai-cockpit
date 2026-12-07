@@ -1459,8 +1459,18 @@ Item {
         } else if (delta.type === "thinking_delta") {
           var thought = _liveThink(sid, Number(delta.contentIndex) || 0, m.message && m.message.model)
           thought.full += String(delta.delta || "")
-          var heading = thought.full.match(/\*\*([\s\S]*?)\*\*/) || thought.full.match(/^\s*([^\n]+)/)
-          thought.text = (heading ? heading[1] : "thinking").replace(/\s+/g, " ").trim().slice(0, 90)
+          if (!thought._hasHeading) {
+            var headSlice = thought.full.length > 512 ? thought.full.slice(0, 512) : thought.full
+            var boldHeading = headSlice.match(/\*\*([\s\S]*?)\*\*/)
+            if (boldHeading) {
+              thought.text = boldHeading[1].replace(/\s+/g, " ").trim().slice(0, 90)
+              thought._hasHeading = true
+            } else {
+              var lineHeading = headSlice.match(/^\s*([^\n]+)/)
+              thought.text = (lineHeading ? lineHeading[1] : "thinking").replace(/\s+/g, " ").trim().slice(0, 90)
+              if (thought.full.length > 512) thought._hasHeading = true
+            }
+          }
           feedGen++
         } else if (delta.type === "toolcall_start" || delta.type === "toolcall_delta") {
           if (delta.type === "toolcall_start") _finishLiveThink(sid)

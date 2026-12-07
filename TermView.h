@@ -8,6 +8,7 @@
 #include <mutex>
 #include <atomic>
 #include <unordered_map>
+#include <vector>
 #include <cstdint>
 
 #include <librio.h>
@@ -87,8 +88,8 @@ private:
   // librio owns the PTY and its IO thread; it pings wakeup_cb when the grid changed.
   // The worker thread owns the render snapshot and does ALL rasterization, publishing
   // finished frames back to the GUI thread; paint() only blits them.
-  void workerLoop();          // blocking poll() on the wake-pipe
-  QImage renderFrame();       // worker-thread: rasterize the snapshot into a DPR image
+  void workerLoop();                 // blocking poll() on the wake-pipe
+  void renderFrame(QImage &img);     // worker-thread: rasterize the snapshot into a DPR image
   void wakeWorker();          // any thread: nudge the worker's poll()
   // Load default fg/bg/cursor + palette 0-15 from the theme generator's output
   // (kitty dark-theme.auto.conf), so the terminal matches the rest of the desktop.
@@ -136,7 +137,8 @@ private:
   // permanent softness). Integers by construction; logical mirrors above = D/dpr.
   int cellWD_ = 9, cellHD_ = 18, ascD_ = 14;
   int padTD_ = 18, padRD_ = 16, padBD_ = 0, padLD_ = 10;
-  QFont fontD_, iconFontD_;   // device-sized faces the worker rasterizes with
+  QFont fontD_, fontBoldD_, iconFontD_;   // device-sized faces the worker rasterizes with
+  bool exactCellAdvance_ = false;         // true when monospace run advance matches cellWD_
   qreal baseCellW_ = 9, baseCellH_ = 18, baseAscent_ = 14;   // unsnapped, from QFontMetricsF
   void applyMetrics(qreal dpr);   // snap metrics + padding for this ratio
   void centerGrid(qreal viewH, int rows);  // share the row remainder top/bottom
@@ -167,6 +169,9 @@ private:
   struct { bool pending = false; int cols, rows, viewW, viewH; qreal dpr; } resize_;
   std::mutex frameMtx_;               // guards frame_ (worker publishes, paint blits)
   QImage frame_;
+  QImage backFrame_;                  // worker-thread-only double buffer (reused across frames)
+  struct Glyph { qreal x, y; int row, col; uint32_t cp; QRgb fg; uint16_t flags; QString cluster; };
+  std::vector<Glyph> glyphs_;         // worker-thread-only scratch buffer
   // worker-thread-local geometry (seeded in ctor, updated via resize_ commands)
   int wViewW_ = 0, wViewH_ = 0; qreal wDpr_ = 1.0;
   struct KittyCached { uint64_t stamp = 0; QImage img; };
