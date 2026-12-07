@@ -49,7 +49,8 @@ QtObject {
   function _bottomY() {
     // originY-aware: the header item shifts the content origin, so without it the
     // "bottom" lands one header short and returnToBounds clamps the difference.
-    return view.originY + Math.max(0, view.contentHeight - view.height)
+    // A short feed is pushed down by topMargin; ignoring it made each growth glide to the top.
+    return Math.max(view.originY - view.topMargin, view.originY + view.contentHeight - view.height)
   }
   // A switch or send lands instantly while its rows realize; growth after that glides.
   property real _snapUntil: 0
@@ -101,7 +102,7 @@ QtObject {
     onFinished: if (sm._stick && sm.view && Math.abs(sm.view.contentY - sm._bottomY()) > 0.5) sm._glideTo(sm._bottomY())
   }
   function _glideTo(y) {
-    y = Math.max(view.originY, Math.min(_bottomY(), y))
+    y = Math.max(view.originY - view.topMargin, Math.min(_bottomY(), y))
     // Retargeting mid-scroll keeps its speed instead of easing in from rest again.
     _glide.easing.type = _glide.running ? Easing.OutSine : Easing.InOutSine
     _glide.stop()
