@@ -971,21 +971,37 @@ Item {
     if (changed) feedGen++
   }
   function _liveText(sid) {
-    var items = feeds[sid] || []
+    var items = feeds[sid] || [], msg = _msgSeq[sid] || 0
     for (var i = items.length - 1; i >= 0; i--) if (items[i].liveText) return items[i]
-    var item = { kind: "text", text: "", liveText: true, arrivedAt: Date.now(), mid: "live:" + Date.now() + ":" + items.length }
+    var item = { kind: "text", text: "", liveText: true, arrivedAt: Date.now(), msg: msg, mid: "live:" + Date.now() + ":" + items.length }
     _push(sid, item)
     return item
+  }
+  function _msgText(sid) {
+    var items = feeds[sid] || [], msg = _msgSeq[sid] || 0
+    for (var i = items.length - 1; i >= 0; i--)
+      if (items[i].kind === "text" && items[i].msg === msg) return items[i]
+    return null
   }
   // Counts assistant messages per session, so a reasoning block that stopped typing is still found by message_end.
   property var _msgSeq: ({})
   function _liveThink(sid, contentIndex, model) {
     var items = feeds[sid] || [], msg = _msgSeq[sid] || 0
-    for (var i = items.length - 1; i >= 0; i--)
-      if (items[i].kind === "think" && items[i].msg === msg && items[i].contentIndex === contentIndex) {
-        if (model) items[i].model = String(model)
-        return items[i]
+    var fallback = null
+    for (var i = items.length - 1; i >= 0; i--) {
+      if (items[i].kind === "think" && items[i].msg === msg) {
+        if (items[i].contentIndex === contentIndex) {
+          if (model) items[i].model = String(model)
+          return items[i]
+        }
+        if (!fallback && items[i].liveThink && items[i].contentIndex === 0) fallback = items[i]
       }
+    }
+    if (fallback) {
+      fallback.contentIndex = contentIndex
+      if (model) fallback.model = String(model)
+      return fallback
+    }
     var item = { kind: "think", text: "thinking", full: "", liveThink: true, arrivedAt: Date.now(),
                  model: String(model || ""), contentIndex: contentIndex, msg: msg, mid: "think:" + Date.now() + ":" + contentIndex }
     _push(sid, item)
@@ -1473,7 +1489,7 @@ Item {
           }
           feedGen++
         } else if (delta.type === "toolcall_start" || delta.type === "toolcall_delta") {
-          if (delta.type === "toolcall_start") _finishLiveThink(sid)
+          if (delta.type === "toolcall_start") { _finishLiveThink(sid); _finishLiveText(sid) }
           var call = delta.partial && delta.partial.content ? delta.partial.content[Number(delta.contentIndex) || 0] : null
           if (call && call.name) {
             _setFeedValue(sid, "toolcall-preview", { kind: "cmd", tool: call.name, id: "toolcall-preview",
@@ -1486,7 +1502,11 @@ Item {
         var textItems = []
         _expandAssistant(m.message.content, textItems)
         var prose = textItems.filter(function(item) { return item.kind === "text" }).map(function(item) { return item.text }).join("\n\n")
-        if (prose.length) _liveText(sid).text = prose
+        if (prose.length) {
+          var existingText = _msgText(sid)
+          if (existingText) { existingText.text = prose; feedGen++ }
+          else _liveText(sid).text = prose
+        }
         var endedContent = m.message.content || []
         for (var endedIndex = 0; endedIndex < endedContent.length; endedIndex++) {
           if (endedContent[endedIndex].type !== "thinking") continue

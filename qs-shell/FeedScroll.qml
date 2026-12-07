@@ -63,8 +63,11 @@ QtObject {
     var li = view.itemAtIndex(view.count - 1)
     // Mid-insert the last row reads as null for one call; treating that as new content glided the feed.
     if (!li) return
-    var atEnd = li !== _last || (li && li.height > _lastH + 0.5)
-    _last = li; _lastH = li ? li.height : 0
+    // A held tool card at the tail has height 0 while waiting for prose above it to finish typing;
+    // track the last visible row so prose growth glides smoothly instead of hard-snapping.
+    var vis = (li.height <= 0.5 && view.count > 1) ? (view.itemAtIndex(view.count - 2) || li) : li
+    var atEnd = vis !== _last || (vis && vis.height > _lastH + 0.5)
+    _last = vis; _lastH = vis ? vis.height : 0
     if (Date.now() < _snapUntil || (li && li.y + li.height > view.contentHeight + 0.5) || (!atEnd && !_glide.running)) _pin()
     else _glideTo(_bottomY())
   }

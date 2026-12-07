@@ -3289,7 +3289,7 @@ Item {
         width: changesView.width
         text: rail.agentd && rail.agentd.changesGen >= 0
           ? String((rail.agentd.changeErrors || {})[rail.selectedRaw] || "") : ""
-        height: text.length ? implicitHeight + 12 : 12
+        height: text.length ? contentHeight + 12 : 12
         wrapMode: Text.Wrap
         color: Theme.fg_muted
         font.family: Theme.fontFamily
@@ -3384,7 +3384,9 @@ Item {
       delegate: Item {
         id: turnDel
         width: feedView.width
-        implicitHeight: card.implicitHeight
+        readonly property bool _held: proseHold.running
+        implicitHeight: _held ? 0 : card.implicitHeight
+        clip: _held
         // Streaming content arrived as a hard pop; fade each row in on its own (see the
         // note above on why this is not a ListView `add` transition).
         opacity: 0
