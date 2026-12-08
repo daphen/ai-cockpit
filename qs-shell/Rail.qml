@@ -5357,8 +5357,9 @@ Item {
       readonly property var tools: rail.activityEntries(items)
       // Tool rows wait for this card's reasoning to finish typing; once shown they stay.
       property int thinksTyping: 0
-      property bool toolsShown: thinksTyping === 0
-      onThinksTypingChanged: if (thinksTyping === 0) toolsShown = true
+      // Reasoning typing in later must not hide rows already on screen; that read as a blink.
+      property bool _toolsSeen: false
+      readonly property bool toolsShown: thinksTyping === 0 || _toolsSeen
       readonly property bool toolsOpen: rail.groupOpen(ekey + "-tools") || (rail.fileSelectOpen && rail.fileChoiceKey === ekey)
       readonly property var unresolved: rail.unresolvedFailures(tools)
       // Closed shows what other harnesses show by default: changes, actions, live and unresolved work; reads stay behind the toggle.
@@ -5434,6 +5435,7 @@ Item {
       }
       Repeater {
         model: CountModel { size: actCol.toolsShown ? actCol.shownTools.length : 0 }
+        onCountChanged: if (count > 0) Qt.callLater(() => { if (count > 0 && actCol.thinksTyping === 0) actCol._toolsSeen = true })
         Loader {
           id: toolLoader
           x: 24; width: actCol.width - 24
