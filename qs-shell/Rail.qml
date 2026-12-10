@@ -5390,7 +5390,7 @@ Item {
           active: reasoningRow.thinking
           base: actCol.parent.mutedColor; peak: actCol.parent.textColor
           content: Text {
-            text: reasoningRow.thinking ? "Thinking" : "Thought"; color: tint
+            text: reasoningRow.thinking ? "Thinking" : "Reasoning"; color: tint
             font.family: rail.messageFontFamily; font.weight: rail.messageMetaWeight; font.pixelSize: rail.fsMeta
           }
         }

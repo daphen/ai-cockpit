@@ -42,10 +42,10 @@ ShellRoot {
       } else if (test.phase === 2) {
         test.check(test.label("Claude history\nFull historical explanation"), "Claude history is not fully exposed")
         test.check(!test.label("GPT history") && !test.label("GPT history\nHidden explanation"), "GPT history exposed with Claude in the same turn")
-        test.click(test.label("Thought"))
+        test.click(test.label("Reasoning"))
       } else if (test.phase === 3) {
         test.check(!test.label("Claude history\nFull historical explanation"), "Claude disclosure cannot collapse")
-        test.click(test.label("Thought"))
+        test.click(test.label("Reasoning"))
       } else if (test.phase === 4) {
         test.check(test.label("Claude history\nFull historical explanation") && test.label("GPT history"), "manual disclosure cannot reveal both models")
         test.event({type:"prompt_accepted",session:"worker",message:"New Claude turn"})

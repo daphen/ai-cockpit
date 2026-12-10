@@ -141,7 +141,7 @@ ShellRoot {
         Theme.mode = originalMode; gui.wait(20)
         test.check(Math.abs(tagText.mapToItem(rail, 0, 0).y - codeText.mapToItem(rail, 0, 0).y) < 3,
                    "inline tags broke the sentence onto another line")
-        test.click(test.label("Thought"))
+        test.click(test.label("Reasoning"))
       } else if (test.phase === 6) {
         var thought = test.label("Investigating build graph")
         test.check(thought, "details cannot reveal reasoning without Bash calls")
@@ -220,7 +220,7 @@ ShellRoot {
         test.event({type:"response",command:"get_entries",session:"reason-worker",data:{leafId:"reason-only",entries:[{type:"message",id:"reason-only",parentId:null,message:{role:"assistant",content:[{type:"thinking",thinking:"Reasoning without tools remains accessible"}]}}]}})
       } else if (test.phase === 14) {
         if (++test.settleTicks < 3) return   // a session switch fetches and builds once the roster collapse ends
-        var details = test.label("Thought")
+        var details = test.label("Reasoning")
         test.check(details && !test.label("Reasoning without tools remains accessible"), "reasoning-only activity lost its disclosure")
         test.click(details)
       } else if (test.phase === 15) {
