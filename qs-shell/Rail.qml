@@ -5406,7 +5406,7 @@ Item {
         readonly property var thoughts: expanded ? rail.turnThinks(items).filter(thought => rail.expandedGroups[ekey] === true || rail.claudeThought(thought)) : []
         model: CountModel { size: thinkRep.thoughts.length }
         Loader {
-          width: actCol.width
+          x: 12; width: actCol.width - 24
           sourceComponent: thinkRow
           property var entry: thinkRep.thoughts[index] || ({})
           property string gkey: ekey + "-think-" + (entry.mid || index)
