@@ -7,12 +7,14 @@ Item {
   property Component content
   property color base: "grey"
   property color peak: "white"
+  // For parts drawn brighter than the rest at rest (OpenCode's counts); the sweep draws them in `peak`.
+  property color strong: base
   property bool active: false
   property real spread: 40
   readonly property int layers: 6
   property real sweep: -spread
   implicitWidth: baseLoader.implicitWidth; implicitHeight: baseLoader.implicitHeight
-  Loader { id: baseLoader; property color tint: root.base; sourceComponent: root.content }
+  Loader { id: baseLoader; property color tint: root.base; property color tintStrong: root.strong; sourceComponent: root.content }
   Item {
     id: bands
     anchors.fill: parent
@@ -28,7 +30,7 @@ Item {
         readonly property real half: root.spread * (root.layers - index) / root.layers
         x: root.sweep - half; width: half * 2; height: root.height
         clip: true; opacity: 1 / (root.layers - index)
-        Loader { x: -band.x; property color tint: root.peak; sourceComponent: bands.visible ? root.content : null }
+        Loader { x: -band.x; property color tint: root.peak; property color tintStrong: root.peak; sourceComponent: bands.visible ? root.content : null }
       }
     }
   }

@@ -5383,18 +5383,20 @@ Item {
       Row {
         id: reasoningRow
         width: parent.width
-        spacing: 8
-        Icon {
-          name: expanded ? "chevron-down" : "chevron-right"
-          width: 12; height: 12; color: actCol.parent.mutedColor
+        spacing: 6
+        readonly property bool thinking: rail.turnThinks(items).some(thought => thought.liveThink === true)
+        Shimmer {
           anchors.verticalCenter: parent.verticalCenter
+          active: reasoningRow.thinking
+          base: actCol.parent.mutedColor; peak: actCol.parent.textColor
+          content: Text {
+            text: reasoningRow.thinking ? "Thinking" : "Thought"; color: tint
+            font.family: rail.messageFontFamily; font.weight: rail.messageMetaWeight; font.pixelSize: rail.fsMeta
+          }
         }
-        Text {
-          text: "Reasoning"; color: actCol.parent.mutedColor
-          font.family: rail.labelFontFamily; font.styleName: rail.labelFontStyle(400); font.pixelSize: rail.fsMeta
-        }
+        DisclosureArrow { open: expanded; hovered: reasoningHover.hovered; color: actCol.parent.mutedColor; anchors.verticalCenter: parent.verticalCenter }
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: rail.toggleGroupKey(ekey, actCol.parent.defaultReasoning) }
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        HoverHandler { id: reasoningHover; cursorShape: Qt.PointingHandCursor }
       }
       }
       Repeater {
@@ -5419,18 +5421,13 @@ Item {
         id: detailsRow
         objectName: "work-details:" + ekey
         width: parent.width
-        spacing: 8
-        Icon {
-          name: actCol.toolsOpen ? "chevron-down" : "chevron-right"
-          width: 12; height: 12; color: actCol.parent.mutedColor
-          Layout.minimumWidth: 12; Layout.maximumWidth: 12
-        }
+        spacing: 6
         Shimmer {
           objectName: "work-summary:" + ekey
-          Layout.fillWidth: true; Layout.minimumWidth: 0
+          Layout.maximumWidth: implicitWidth; Layout.minimumWidth: 0; Layout.fillWidth: true
           clip: true
           active: actCol.running
-          base: actCol.parent.mutedColor; peak: actCol.parent.textColor
+          base: actCol.parent.mutedColor; peak: actCol.parent.textColor; strong: actCol.parent.textColor
           content: Row {
             Repeater {
               model: 4
@@ -5447,8 +5444,8 @@ Item {
                 }
                 RollingNumber {
                   id: segNum
-                  value: kindSeg.n; color: tint
-                  font.family: rail.labelFontFamily; font.styleName: rail.labelFontStyle(400); font.pixelSize: rail.fsMeta
+                  value: kindSeg.n; color: tintStrong
+                  font.family: rail.messageFontFamily; font.weight: rail.messageMetaWeight; font.pixelSize: rail.fsMeta
                 }
                 Text {
                   text: " " + (kindSeg.lead ? kindSeg.words[1] : kindSeg.words[2]) + (kindSeg.n === 1 ? "" : "s")
@@ -5462,10 +5459,12 @@ Item {
           readonly property int failures: actCol.tools.filter(tool => tool.failed === true).length
           visible: failures > 0
           text: failures + " failed"; color: actCol.unresolved.length > 0 ? Theme.red : actCol.parent.mutedColor
-          font.family: rail.labelFontFamily; font.styleName: rail.labelFontStyle(400); font.pixelSize: rail.fsMeta
+          font.family: rail.messageFontFamily; font.weight: rail.messageMetaWeight; font.pixelSize: rail.fsMeta
         }
+        DisclosureArrow { open: actCol.toolsOpen; hovered: detailsHover.hovered; color: actCol.parent.mutedColor }
+        Item { Layout.fillWidth: true }
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: rail.toggleGroupKey(ekey + "-tools") }
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        HoverHandler { id: detailsHover; cursorShape: Qt.PointingHandCursor }
       }
       }
       Repeater {
