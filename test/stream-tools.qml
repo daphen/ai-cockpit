@@ -21,6 +21,20 @@ ShellRoot {
     for (var c of item.children || []) rows(c, out)
     return out
   }
+  function summaryText(item) {
+    if (!item || !item.visible) return ""
+    if (item.digits !== undefined && item.value !== undefined) return item.digits
+    var out = typeof item.text === "string" ? item.text : ""
+    for (var c of item.children || []) out += summaryText(c)
+    return out
+  }
+  function summary(item) {
+    if (!item || !item.visible) return null
+    if (String(item.objectName).indexOf("work-summary:") === 0) return item
+    for (var c of item.children || []) { var s = summary(c); if (s) return s }
+    return null
+  }
+  property bool seen: false
   property var calls: [
     {id:"t1", name:"bash", args:{command:"make build"}},
     {id:"t2", name:"read", args:{path:"/tmp/a.qml"}},
@@ -28,7 +42,6 @@ ShellRoot {
     {id:"t4", name:"edit", args:{path:"/tmp/a.qml", edits:[{oldText:"a", newText:"b"}]}},
     {id:"t5", name:"bash", args:{command:"make test"}}
   ]
-  property var shown: []
   Timer {
     interval: 150; repeat: true; running: true
     onTriggered: {
@@ -48,12 +61,13 @@ ShellRoot {
         gui.wait(60)
         var now = rows(rail, []).map(r => r.split("(")[0])
         var step = "after " + ((p - 3) % 2 ? "end " : "start ") + c.id
-        for (var was of shown) check(now.indexOf(was) >= 0, step + ": the " + was + " row vanished after it had appeared; rows " + JSON.stringify(now))
-        check(now.indexOf("t2") < 0 && now.indexOf("t3") < 0, step + ": a read or grep got its own row " + JSON.stringify(now))
-        shown = now
+        check(now.length === 0, step + ": a closed card listed rows " + JSON.stringify(now))
+        check(summary(rail) || !seen, step + ": the work summary vanished after it had appeared")
+        seen = seen || !!summary(rail)
       } else if (p === 4 + 2 * calls.length) {
-        check(shown.join() === "t1,edit:t4,t5", "the card should end with the build, the edit and the test run, got " + shown.join())
-        console.log("PASS: streamed tool rows never vanish once shown, and reads stay behind Work details")
+        var text = summaryText(summary(rail).children[0].item)
+        check(text === "Edited 1 file · 2 commands · 2 reads", "the card should sum up the edit, the build and test runs, and the read and grep, got " + text)
+        console.log("PASS: streamed tools stay folded in one summary line that counts each kind")
         Qt.quit()
       }
     }

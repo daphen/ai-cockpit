@@ -50,7 +50,7 @@ ShellRoot {
           {type:"message",id:"r4",parentId:"r3",message:{role:"toolResult",toolCallId:"write",toolName:"write",content:[{type:"text",text:"Wrote"}]}}
         ]}})
       } else if (phase === 1) {
-        check(starting("seq 30") && !starting("read view.qml"),"default view should show commands and hide reads")
+        check(details() && !starting("seq 30") && !starting("read view.qml"),"a closed card should show its summary and no rows")
         click(details())
       } else if (phase === 2) {
         check(starting("read view.qml:10-29"),"read row lacks its line range")
@@ -116,6 +116,10 @@ ShellRoot {
           {type:"message",id:"g1",parentId:"c",message:{role:"toolResult",toolCallId:"stuck",toolName:"edit",isError:true,content:[{type:"text",text:"Permission denied"}]}}
         ]}})
       } else if (phase === 13) {
+        var count = find(rail,item => item.text === "1 failed")
+        check(count && Qt.colorEqual(count.color,Theme.red) && !named("tool-preview:stuck"),"a closed card should show an unresolved failure as a red count, not its row")
+        click(details())
+      } else if (phase === 14) {
         var red = find(rail,item => item.text === "Failed")
         check(red && Qt.colorEqual(red.color,Theme.red) && named("tool-preview:stuck"),"an unresolved failure is not red with its error line")
         event({type:"response",command:"get_entries",data:{leafId:"h2",entries:[
@@ -127,13 +131,18 @@ ShellRoot {
           {type:"message",id:"h1",parentId:"d",message:{role:"toolResult",toolCallId:"run1",toolName:"bash",content:[{type:"text",text:"first"}]}},
           {type:"message",id:"h2",parentId:"h1",message:{role:"toolResult",toolCallId:"run2",toolName:"bash",content:[{type:"text",text:"second"}]}}
         ]}})
-      } else if (phase === 14) {
-        check(find(rail,item => item.text === "python3 run.py  ×2"),"repeated runs are not merged under a plumbing-free title")
-        event({type:"tool_execution_start",toolCallId:"ask1",toolName:"ask_user",args:{method:"confirm",title:"Ship it?"}})
       } else if (phase === 15) {
-        check(starting("❯ Ship it?"),"a live question does not read as a question")
-        event({type:"ask_answered",confirmed:true})
+        check(!find(rail,item => item.text === "python3 run.py  ×2"),"a closed card still lists its runs")
+        click(details())
       } else if (phase === 16) {
+        check(find(rail,item => item.text === "python3 run.py  ×2"),"repeated runs are not merged under a plumbing-free title")
+        click(details())
+      } else if (phase === 17) {
+        event({type:"tool_execution_start",toolCallId:"ask1",toolName:"ask_user",args:{method:"confirm",title:"Ship it?"}})
+      } else if (phase === 18) {
+        check(!find(rail,item => item.text === "python3 run.py  ×2") && starting("❯ Ship it?"),"a live question on a closed card does not read as a question")
+        event({type:"ask_answered",confirmed:true})
+      } else if (phase === 19) {
         check(starting("❯ Ship it?  ↳ approved"),"the answer did not land on the question row")
         check(!find(rail,item => String(item.text || "").indexOf("↳ approved") === 0),"the answer still shows as its own card")
         console.log("PASS: read ranges, capped output with show all, highlighted inline diffs, retry notice clears, streamed tool arguments, expandable queue, useful default view, quiet retried failures, small turns without a header, merged repeat runs, answered questions inline")

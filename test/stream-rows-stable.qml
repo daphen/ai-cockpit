@@ -6,7 +6,7 @@ ShellRoot {
   id: test
   property int phase: 0
   property int waits: 0
-  property int firstCreates: -1
+  property var summary: null
   readonly property int tools: 5
 
   AgentdState { id: state; selectedSession: rail.selectedRaw; function send(message) { return true } }
@@ -16,6 +16,13 @@ ShellRoot {
   }
   function check(value, message) { if (!value) throw new Error(message) }
   function event(message) { state.onLine(JSON.stringify(message), 0) }
+  function find(item, predicate) {
+    if (!item || !item.visible) return null
+    if (predicate(item)) return item
+    for (var child of item.children || []) { var match = find(child, predicate); if (match) return match }
+    return null
+  }
+  function count() { var n = find(test.summary, x => x.digits !== undefined && x.value !== undefined); return n ? n.value : -1 }
   function tool(n) {
     event({type:"tool_execution_start",session:"worker",toolCallId:"bash-" + n,toolName:"bash",args:{command:"echo " + n}})
   }
@@ -30,16 +37,17 @@ ShellRoot {
         test.event({type:"prompt_accepted",session:"worker",message:"Run the tools"})
       } else if (test.phase === 2) test.tool(1)
       else if (test.phase === 3) {
-        if (rail.probeActCreates < 1 && ++test.waits < 12) return
-        test.check(rail.probeActCreates >= 1, "first tool row never rendered")
-        test.firstCreates = rail.probeActCreates
+        test.summary = find(rail, x => String(x.objectName).indexOf("work-summary:") === 0)
+        if (!test.summary && ++test.waits < 12) return
+        test.check(test.summary && count() === 1, "the first tool never showed in a work summary")
         test.tool(2)
       } else if (test.phase >= 4 && test.phase <= 6) test.tool(test.phase - 1)
       else if (test.phase === 8) {
-        var created = rail.probeActCreates - test.firstCreates
-        test.check(created === test.tools - 1,
-          "adding " + (test.tools - 1) + " tool calls created " + created + " tool rows; existing rows were rebuilt")
-        console.log("PASS: a new tool call adds one row and leaves the existing rows in place")
+        var now = find(rail, x => String(x.objectName).indexOf("work-summary:") === 0)
+        test.check(now === test.summary, "the work summary was rebuilt as tool calls arrived")
+        test.check(count() === test.tools, "the summary counted " + count() + " of " + test.tools + " tool calls")
+        test.check(rail.probeActCreates === 0, "a closed card created " + rail.probeActCreates + " tool rows")
+        console.log("PASS: new tool calls count into the same summary line without creating rows")
         Qt.quit()
       }
       test.phase++

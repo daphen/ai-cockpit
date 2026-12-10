@@ -726,9 +726,8 @@ Item {
     }
     var tools = activityEntries(items)
     if (!tools.length) return rows
-    rows.push([{ key: ekey + "-tools", run: () => toggleGroupKey(ekey + "-tools") }])
-    var compact = activityRows(items), unresolved = unresolvedFailures(tools)
-    var shown = groupOpen(ekey + "-tools") ? compact : compact.filter(activity => usefulActivity(activity, unresolved))
+    if (toolSummary(tools).some(count => count > 0)) rows.push([{ key: ekey + "-tools", run: () => toggleGroupKey(ekey + "-tools") }])
+    var shown = activityRows(items).filter(activity => groupOpen(ekey + "-tools") || activity.tool === "ask")
     function addFile(file, gkey) {
       var row = [{ key: "open:" + gkey, run: () => openFileRef(file.path) }]
       var diff = entryDiff(file)
@@ -836,13 +835,19 @@ Item {
     return tools.filter((tool, index) => tool.failed === true
       && !tools.slice(index + 1).some(later => later.failed !== true && later.partial !== true && _attemptKey(later) === _attemptKey(tool)))
   }
-  // A turn this small gains nothing from a "Work details" header; its rows show directly.
-  // Reads stay behind the Work details toggle even while running, so no row appears and then vanishes.
-  function usefulActivity(activity, unresolved) {
-    if (activity.kind === "edits") return true
-    var rows = activity.kind === "group" ? (activity.cmds || []) : [activity]
-    return rows.some(row => (row.runs || [row]).some(run => unresolved.indexOf(run) >= 0)
-      || (!row.failed && !sourceTool(row) && ["read", "read_file", "ls", "list", "glob", "find"].indexOf(row.tool) < 0))
+  // Counts per kind of work for a closed card's one-line summary, in the order it reads: edits, commands, tools, reads.
+  readonly property var summaryKinds: [["Edited", "file", "file"], ["Ran", "command", "command"], ["Used", "tool", "tool"], ["Read", "file", "read"]]
+  function toolSummary(tools) {
+    var files = {}, counts = [0, 0, 0, 0]
+    for (var tool of tools) {
+      if (tool.tool === "ask") continue
+      if (tool.kind === "edit") files[tool.path || tool.file || ""] = true
+      else if (sourceTool(tool) || ["ls", "list", "glob", "find"].indexOf(tool.tool) >= 0) counts[3]++
+      else if (_isShell(tool)) counts[1]++
+      else counts[2]++
+    }
+    counts[0] = Object.keys(files).length
+    return counts
   }
   function sourceTool(entry) { return RailFmt.sourceTool(entry) }
   function plainToolText(text) { return RailFmt.plainToolText(text) }
@@ -5357,16 +5362,18 @@ Item {
       readonly property var tools: rail.activityEntries(items)
       // Tool rows wait for this card's reasoning to finish typing; once shown they stay.
       property int thinksTyping: 0
-      // Reasoning typing in later must not hide rows already on screen; that read as a blink.
+      // Reasoning typing in later must not hide a summary already on screen; that read as a blink.
       property bool _toolsSeen: false
       readonly property bool toolsShown: thinksTyping === 0 || _toolsSeen
+      readonly property bool summaryUp: summary.some(count => count > 0) && toolsShown
+      // Latch a frame later: the reasoning row above counts itself as typing only after it is created.
+      onSummaryUpChanged: if (summaryUp) Qt.callLater(() => { if (summaryUp && thinksTyping === 0) _toolsSeen = true })
       readonly property bool toolsOpen: rail.groupOpen(ekey + "-tools") || (rail.fileSelectOpen && rail.fileChoiceKey === ekey)
       readonly property var unresolved: rail.unresolvedFailures(tools)
-      // Closed shows what other harnesses show by default: changes, actions, live and unresolved work; reads stay behind the toggle.
-      readonly property var shownTools: {
-        if (toolsOpen) return compactItems
-        return compactItems.filter(activity => rail.usefulActivity(activity, unresolved))
-      }
+      readonly property var summary: rail.toolSummary(tools)
+      readonly property bool running: tools.some(tool => tool.partial === true)
+      // Closed is one summary line, as OpenCode shows a stretch of work; only questions stand outside it.
+      readonly property var shownTools: toolsOpen ? compactItems : compactItems.filter(activity => activity.tool === "ask")
       // Rings sit beside rows, never inside a Row/RowLayout, which would give them layout space.
       Item {
         visible: rail.turnThinks(items).length > 0
@@ -5404,7 +5411,7 @@ Item {
         }
       }
       Item {
-        visible: actCol.tools.length > 0 && actCol.toolsShown
+        visible: actCol.summaryUp
         x: 12; width: actCol.width - 24; height: detailsRow.implicitHeight
         ItemFocus { itemKey: ekey + "-tools"; anchors.fill: detailsRow }
       RowLayout {
@@ -5417,11 +5424,38 @@ Item {
           width: 12; height: 12; color: actCol.parent.mutedColor
           Layout.minimumWidth: 12; Layout.maximumWidth: 12
         }
-        Text {
-          text: "Work details · " + actCol.tools.length + (actCol.tools.length === 1 ? " tool" : " tools")
-          color: actCol.parent.mutedColor
-          font.family: rail.labelFontFamily; font.styleName: rail.labelFontStyle(400); font.pixelSize: rail.fsMeta
-          elide: Text.ElideRight; Layout.fillWidth: true
+        Shimmer {
+          objectName: "work-summary:" + ekey
+          Layout.fillWidth: true; Layout.minimumWidth: 0
+          clip: true
+          active: actCol.running
+          base: actCol.parent.mutedColor; peak: actCol.parent.textColor
+          content: Row {
+            Repeater {
+              model: 4
+              Row {
+                id: kindSeg
+                required property int index
+                readonly property int n: actCol.summary[index]
+                readonly property bool lead: actCol.summary.findIndex(count => count > 0) === index
+                readonly property var words: rail.summaryKinds[index]
+                visible: n > 0
+                Text {
+                  text: (kindSeg.lead ? "" : " · ") + (kindSeg.lead ? kindSeg.words[0] + " " : "")
+                  color: tint; font: segNum.font
+                }
+                RollingNumber {
+                  id: segNum
+                  value: kindSeg.n; color: tint
+                  font.family: rail.labelFontFamily; font.styleName: rail.labelFontStyle(400); font.pixelSize: rail.fsMeta
+                }
+                Text {
+                  text: " " + (kindSeg.lead ? kindSeg.words[1] : kindSeg.words[2]) + (kindSeg.n === 1 ? "" : "s")
+                  color: tint; font: segNum.font
+                }
+              }
+            }
+          }
         }
         Text {
           readonly property int failures: actCol.tools.filter(tool => tool.failed === true).length
@@ -5435,7 +5469,6 @@ Item {
       }
       Repeater {
         model: CountModel { size: actCol.toolsShown ? actCol.shownTools.length : 0 }
-        onCountChanged: if (count > 0) Qt.callLater(() => { if (count > 0 && actCol.thinksTyping === 0) actCol._toolsSeen = true })
         Loader {
           id: toolLoader
           x: 24; width: actCol.width - 24

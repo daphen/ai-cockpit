@@ -35,7 +35,15 @@ ShellRoot {
   property var last: ""
   FrameAnimation { running: test.phase >= 2 && test.phase < 18; onTriggered: {
     var rows = []
-    var walk = function (it) { if (!it) return; if (typeof it.text === "string" && (it.text.indexOf("sed -n") >= 0 || it.text.indexOf("grep -n") >= 0 || it.text.indexOf("x.log") >= 0)) { var o = 1, p = it; while (p) { o *= (p.visible === false ? 0 : p.opacity); p = p.parent } rows.push(o.toFixed(2)) } for (var c of it.children || []) walk(c) }
+    var walk = function (it) {
+      if (!it) return
+      if (String(it.objectName).indexOf("work-summary:") === 0) {
+        var o = 1, p = it; while (p) { o *= (p.visible === false ? 0 : p.opacity); p = p.parent }
+        var n = function (x) { if (!x || !x.visible) return ""; if (x.digits !== undefined && x.value !== undefined) return x.digits; var r = ""; for (var c of x.children || []) r += n(c); return r }
+        rows.push(o.toFixed(2) + "=" + n(it))
+      }
+      for (var c of it.children || []) walk(c)
+    }
     walk(rail)
     var s = test.phase + ":" + rows.join("/") + " a" + rail.probeActCreates + " c" + rail.probeCardCreates
     if (s !== test.last) { test.log.push(s); test.last = s }
@@ -68,10 +76,10 @@ ShellRoot {
       } else if (p === 18) {
         var during = test.log.filter(x => +x.split(":")[0] >= 6 && +x.split(":")[0] <= 9)
         if (during.length < 2) throw new Error("setup: too few samples " + during.length)
-        var gone = during.filter(x => x.split(":")[1].split(" ")[0].split("/").filter(v => v === "1.00").length < 3)
-        if (gone.length) throw new Error("tool rows already shown vanished while new reasoning streamed: " + gone.slice(0, 3).join(" | "))
-        if (!test.log.some(x => x.split(":")[1].split(" ")[0].split("/").length === 4)) throw new Error("the next tool never appeared")
-        console.log("PASS: shown tool rows stay put while later reasoning types in")
+        var gone = during.filter(x => x.split(":")[1].split(" ")[0] !== "1.00=3")
+        if (gone.length) throw new Error("the work summary vanished or changed while new reasoning streamed: " + gone.slice(0, 3).join(" | "))
+        if (!test.log.some(x => x.split(":")[1].split(" ")[0] === "1.00=4")) throw new Error("the next tool never counted in: " + test.log.slice(-3).join(" | "))
+        console.log("PASS: the work summary stays put while later reasoning types in, then counts the next tool")
         Qt.quit()
       }
     }

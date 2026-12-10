@@ -25,6 +25,17 @@ ShellRoot {
   function named(prefix) { return find(rail,item => String(item.objectName || "").indexOf(prefix) === 0) }
   function starting(text) { return find(rail,item => String(item.text || "").indexOf(text) === 0) }
   function label(text) { return find(rail,item => item.text === text) }
+  function summaryText() {
+    var summary = named("work-summary:"), out = ""
+    function walk(item) {
+      if (!item || !item.visible) return
+      if (item.digits !== undefined && item.value !== undefined) { out += item.digits; return }
+      if (typeof item.text === "string") out += item.text
+      for (var child of item.children || []) walk(child)
+    }
+    if (summary) walk(summary.children[0].item)
+    return out
+  }
   function details() { return find(rail,item => String(item.objectName || "").indexOf("work-details:") === 0) }
   function click(item) { check(item,"missing click target"); gui.wait(30); input.mouseClick(item,5,item.height/2,Qt.LeftButton,Qt.NoModifier,0) }
   function event(message) { state.onLine(JSON.stringify(Object.assign({session:"worker"},message)),0) }
@@ -46,9 +57,8 @@ ShellRoot {
           {type:"message",id:"r3",parentId:"r2",message:{role:"toolResult",toolCallId:"read2",toolName:"read",content:[{type:"text",text:"SOURCE_ONLY_NEOVIM"}]}}
         ]}})
       } else if (phase === 1) {
-        check(find(rail,item => String(item.text || "").startsWith("The answer stays readable.")) && label("Work details · 3 tools") && label("1 failed"),"reply or compact failure summary missing")
-        check(!label("read source.qml"),"source reads crowd the default view")
-        check(label("check fixture  — failed") && named("tool-preview:bash"),"unresolved failure hidden from the default view")
+        check(find(rail,item => String(item.text || "").startsWith("The answer stays readable.")) && summaryText() === "Ran 1 command · 2 reads" && label("1 failed"),"reply or compact summary missing: " + summaryText())
+        check(!label("read source.qml") && !label("check fixture  — failed"),"a closed card still lists its tool rows")
         click(details())
       } else if (phase === 2) {
         var command = label("check fixture  — failed"), read = label("read source.qml")
@@ -62,15 +72,15 @@ ShellRoot {
         check(find(rail,item => item.objectName === "tool-output:bash" && item.text.includes("Fixture failure")),"full failure is inaccessible")
         click(details())
       } else if (phase === 4) {
-        check(!label("read source.qml") && label("check fixture  — failed"),"closing work details did not return to the useful view")
+        check(!label("read source.qml") && !label("check fixture  — failed"),"closing work details did not return to the summary")
         event({type:"tool_execution_start",toolCallId:"live",toolName:"bash",args:{command:"current command"}})
       } else if (phase === 5) {
-        check(find(rail,item => String(item.text || "").startsWith("current command")),"current tool hidden by compact history")
-        check(!label("read source.qml"),"running tool reopened source reads")
+        check(summaryText() === "Ran 2 commands · 2 reads" && named("work-summary:").active,"a running tool should count in and shimmer the summary: " + summaryText())
+        check(!starting("current command") && !label("read source.qml"),"a running tool reopened the closed card's rows")
         event({type:"tool_execution_end",toolCallId:"live",toolName:"bash",isError:false,result:{content:[{type:"text",text:"Done"}]}})
       } else if (phase === 6) {
-        check(starting("current command"),"completed command vanished from the default view")
-        console.log("PASS: useful default view (commands and unresolved failures, no source reads), subordinate tool typography/indentation, full diagnostics, hidden source, visible current tool")
+        check(!named("work-summary:").active,"the summary kept shimmering after the tool finished")
+        console.log("PASS: a closed card is one summary line with its failure count, shimmering while a tool runs; opening it shows the rows, typography and diagnostics")
         Qt.quit()
       }
       phase++

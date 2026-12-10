@@ -52,8 +52,10 @@ ShellRoot {
         key(Qt.Key_Return)
       } else if (phase === 2) {
         check(rail.itemMode && rail.itemFocus.endsWith("-tools"),"Enter did not focus the first item: " + rail.itemFocus)
-        var header = find(rail,item => String(item.text || "").indexOf("Work details") === 0)
-        check(header && header.width > 40,"focused header lost its text width")
+        var header = named("work-summary:")
+        check(header && header.width > 40,"focused summary lost its text width")
+        check(!named("tool-code-panel:") && !find(rail,item => String(item.text || "").indexOf("seq 30") === 0),"a closed card still lists its tool rows")
+        key(Qt.Key_Return)
         key(Qt.Key_J)
       } else if (phase === 3) {
         check(rail.itemFocus === "tool:worker:bash","j did not reach the command row: " + rail.itemFocus)
