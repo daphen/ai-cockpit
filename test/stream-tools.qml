@@ -23,7 +23,7 @@ ShellRoot {
   }
   function summaryText(item) {
     if (!item || !item.visible) return ""
-    if (item.digits !== undefined && item.value !== undefined) return item.digits
+    if (item.places !== undefined && item.value !== undefined) return String(item.value)
     var out = typeof item.text === "string" ? item.text : ""
     for (var c of item.children || []) out += summaryText(c)
     return out

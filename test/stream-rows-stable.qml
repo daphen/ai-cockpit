@@ -22,7 +22,7 @@ ShellRoot {
     for (var child of item.children || []) { var match = find(child, predicate); if (match) return match }
     return null
   }
-  function count() { var n = find(test.summary, x => x.digits !== undefined && x.value !== undefined); return n ? n.value : -1 }
+  function count() { var n = find(test.summary, x => x.places !== undefined && x.value !== undefined); return n ? n.value : -1 }
   function tool(n) {
     event({type:"tool_execution_start",session:"worker",toolCallId:"bash-" + n,toolName:"bash",args:{command:"echo " + n}})
   }

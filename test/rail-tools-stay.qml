@@ -39,7 +39,7 @@ ShellRoot {
       if (!it) return
       if (String(it.objectName).indexOf("work-summary:") === 0) {
         var o = 1, p = it; while (p) { o *= (p.visible === false ? 0 : p.opacity); p = p.parent }
-        var n = function (x) { if (!x || !x.visible) return ""; if (x.digits !== undefined && x.value !== undefined) return x.digits; var r = ""; for (var c of x.children || []) r += n(c); return r }
+        var n = function (x) { if (!x || !x.visible) return ""; if (x.places !== undefined && x.value !== undefined) return String(x.value); var r = ""; for (var c of x.children || []) r += n(c); return r }
         rows.push(o.toFixed(2) + "=" + n(it))
       }
       for (var c of it.children || []) walk(c)

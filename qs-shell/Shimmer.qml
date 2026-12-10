@@ -1,6 +1,6 @@
 import QtQuick
 
-// Draws `content` in `base`, and sweeps a soft band of it in `peak` across while active.
+// Draws `content` in `base`, and sweeps a soft band of it in `peak` across while active (after OpenCode's TextShimmer).
 // The content reads its colour from `tint`.
 Item {
   id: root
@@ -8,23 +8,32 @@ Item {
   property color base: "grey"
   property color peak: "white"
   property bool active: false
-  property real sweep: -72
+  property real spread: 40
+  readonly property int layers: 6
+  property real sweep: -spread
   implicitWidth: baseLoader.implicitWidth; implicitHeight: baseLoader.implicitHeight
   Loader { id: baseLoader; property color tint: root.base; sourceComponent: root.content }
-  // A wide dim window around a narrow bright one reads as a soft band without a shader.
-  Repeater {
-    model: [[72, 0.45], [28, 1]]
-    Item {
-      id: band
-      required property var modelData
-      visible: root.active
-      x: root.sweep + (72 - modelData[0]) / 2; width: modelData[0]; height: root.height
-      clip: true; opacity: modelData[1]
-      Loader { x: -band.x; property color tint: root.peak; sourceComponent: root.active ? root.content : null }
+  Item {
+    id: bands
+    anchors.fill: parent
+    opacity: root.active ? 1 : 0
+    visible: opacity > 0
+    Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutQuad } }
+    // Nested windows, layer k at 1/(layers-k+1), stack to an even ramp from the edge to the centre: a soft band, no shader.
+    Repeater {
+      model: root.layers
+      Item {
+        id: band
+        required property int index
+        readonly property real half: root.spread * (root.layers - index) / root.layers
+        x: root.sweep - half; width: half * 2; height: root.height
+        clip: true; opacity: 1 / (root.layers - index)
+        Loader { x: -band.x; property color tint: root.peak; sourceComponent: bands.visible ? root.content : null }
+      }
     }
   }
   NumberAnimation on sweep {
-    running: root.active; loops: Animation.Infinite
-    from: -72; to: root.width; duration: 1200 + root.width * 2
+    running: bands.visible; loops: Animation.Infinite
+    from: -root.spread; to: root.width + root.spread; duration: 1200
   }
 }

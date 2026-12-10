@@ -29,7 +29,7 @@ ShellRoot {
     var summary = named("work-summary:"), out = ""
     function walk(item) {
       if (!item || !item.visible) return
-      if (item.digits !== undefined && item.value !== undefined) { out += item.digits; return }
+      if (item.places !== undefined && item.value !== undefined) { out += String(item.value); return }
       if (typeof item.text === "string") out += item.text
       for (var child of item.children || []) walk(child)
     }
