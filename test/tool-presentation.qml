@@ -145,7 +145,10 @@ ShellRoot {
       } else if (phase === 19) {
         check(starting("❯ Ship it?  ↳ approved"),"the answer did not land on the question row")
         check(!find(rail,item => String(item.text || "").indexOf("↳ approved") === 0),"the answer still shows as its own card")
-        console.log("PASS: read ranges, capped output with show all, highlighted inline diffs, retry notice clears, streamed tool arguments, expandable queue, useful default view, quiet retried failures, small turns without a header, merged repeat runs, answered questions inline")
+        event({type:"tool_execution_end",toolCallId:"ask1",toolName:"ask_user",result:{content:[{type:"text",text:"approved"}]}})
+      } else if (phase === 20) {
+        check(!starting("❯ Ship it?"),"an answered question still stands outside the closed card")
+        console.log("PASS: read ranges, capped output with show all, highlighted inline diffs, retry notice clears, streamed tool arguments, expandable queue, useful default view, quiet retried failures, small turns without a header, merged repeat runs, answered questions inline, then folded into the closed card")
         Qt.quit()
       }
       phase++

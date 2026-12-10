@@ -727,7 +727,7 @@ Item {
     var tools = activityEntries(items)
     if (!tools.length) return rows
     if (toolSummary(tools).some(count => count > 0)) rows.push([{ key: ekey + "-tools", run: () => toggleGroupKey(ekey + "-tools") }])
-    var shown = activityRows(items).filter(activity => groupOpen(ekey + "-tools") || activity.tool === "ask")
+    var shown = activityRows(items).filter(activity => groupOpen(ekey + "-tools") || rail.waitingAsk(activity))
     function addFile(file, gkey) {
       var row = [{ key: "open:" + gkey, run: () => openFileRef(file.path) }]
       var diff = entryDiff(file)
@@ -837,6 +837,8 @@ Item {
   }
   // Counts per kind of work for a closed card's one-line summary, in the order it reads: edits, commands, tools, reads.
   readonly property var summaryKinds: [["Edited", "file", "file"], ["Ran", "command", "command"], ["Used", "tool", "tool"], ["Read", "file", "read"]]
+  // Only a question still waiting for you stands outside a closed card; an answered one folds away.
+  function waitingAsk(activity) { return activity.tool === "ask" && activity.partial === true }
   function toolSummary(tools) {
     var files = {}, counts = [0, 0, 0, 0]
     for (var tool of tools) {
@@ -5374,7 +5376,7 @@ Item {
       readonly property var summary: rail.toolSummary(tools)
       readonly property bool running: tools.some(tool => tool.partial === true)
       // Closed is one summary line, as OpenCode shows a stretch of work; only questions stand outside it.
-      readonly property var shownTools: toolsOpen ? compactItems : compactItems.filter(activity => activity.tool === "ask")
+      readonly property var shownTools: toolsOpen ? compactItems : compactItems.filter(rail.waitingAsk)
       // Rings sit beside rows, never inside a Row/RowLayout, which would give them layout space.
       Item {
         visible: rail.turnThinks(items).length > 0
@@ -5404,7 +5406,7 @@ Item {
         readonly property var thoughts: expanded ? rail.turnThinks(items).filter(thought => rail.expandedGroups[ekey] === true || rail.claudeThought(thought)) : []
         model: CountModel { size: thinkRep.thoughts.length }
         Loader {
-          x: 12; width: actCol.width - 24
+          width: actCol.width
           sourceComponent: thinkRow
           property var entry: thinkRep.thoughts[index] || ({})
           property string gkey: ekey + "-think-" + (entry.mid || index)
@@ -5779,15 +5781,7 @@ Item {
   Component {
     id: thinkRow
     RowLayout {
-      spacing: 8
-      // A small dim dot — a reasoning sub-bullet, distinct from the agent's sparkle avatar.
-      // Slot is one line tall and top-aligned, so the dot centres on the first line.
-      Item {
-        Layout.preferredWidth: 16
-        Layout.preferredHeight: Math.round(rail.fsBody * 1.3)
-        Layout.alignment: Qt.AlignTop
-        Rectangle { width: 4; height: 4; radius: 2; color: mutedColor; anchors.centerIn: parent }
-      }
+      spacing: 0
       Text {
         readonly property StreamReveal reveal: StreamReveal {
           full: String((typeof expanded !== "undefined" && expanded && entry.full) ? entry.full : (entry.text || ""))
@@ -5802,7 +5796,7 @@ Item {
         }
         text: reveal.text
         color: mutedColor
-        font.family: rail.messageFontFamily; font.pixelSize: rail.fsBody; font.weight: rail.messageMetaWeight
+        font.family: rail.messageFontFamily; font.pixelSize: rail.fsMeta; font.weight: rail.messageMetaWeight
         wrapMode: Text.WordWrap; lineHeight: 1.3; Layout.fillWidth: true
         elide: (typeof expanded !== "undefined" && expanded) ? Text.ElideNone : Text.ElideRight
         maximumLineCount: (typeof expanded !== "undefined" && expanded) ? 9999 : 1
