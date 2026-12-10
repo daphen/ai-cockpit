@@ -9,7 +9,7 @@ QtObject {
   property bool live: false
   property real arrivedAt: 0
   property bool snapOnEnd: false
-  // Waits, blank, before it starts typing while another block types; once started it never blanks.
+  // Waits, blank, before it starts typing while a block above it types; once started it never blanks.
   property bool hold: false
   property bool started: false
   readonly property bool active: started && revealing

@@ -56,7 +56,8 @@ ShellRoot {
   Timer {
     interval: 16; repeat: true; running: test.phase >= 4 && test.phase < 12
     onTriggered: {
-      if (rail.thinkTyping <= 0) return
+      // Reasoning blocks sit at 100-499 within their card's order.
+      if (!rail._typing.some(r => r.order % 1000 >= 100 && r.order % 1000 < 500 && r.text.length > 0 && r.shown < r.full.length)) return
       test.thinkFrames++
       if (test.proseReveals(rail, []).some(r => r.text.length > 0 && r.shown < r.full.length)) test.overlap++
     }
@@ -82,7 +83,7 @@ ShellRoot {
         update({type:"toolcall_start", contentIndex:2, partial:{content:[{},{},{type:"toolCall",name:"bash",arguments:{command:"ls"}}]}})
       } else if (p === 6) {
         var held = toolCard()
-        check(held && rail.proseTyping > 0 && held.opacity === 0, "the tool card should wait, unseen, while the reply above it is still typing (typing=" + rail.proseTyping + ", opacity=" + (held ? held.opacity : "none") + ")")
+        check(held && rail._typing.length > 0 && held.opacity === 0, "the tool card should wait, unseen, while the reply above it is still typing (typing=" + rail._typing.length + ", opacity=" + (held ? held.opacity : "none") + ")")
         event({type:"message_end", message:a1})
         event({type:"tool_execution_start", toolCallId:"t1", toolName:"bash", args:{command:"ls"}})
       } else if (p === 7) {
@@ -96,7 +97,7 @@ ShellRoot {
         event({type:"roster",sessions:[{id:"worker",name:"worker",cwd:"/tmp",status:"idle"}]})
       } else if (p === 12) {
         check(overlap === 0, "the reply typed while the reasoning above it was still typing (" + overlap + " frames)")
-        check(rail.proseTyping === 0 && toolCard() && toolCard().opacity === 1, "once the reply has typed out, the tool card should be shown (typing=" + rail.proseTyping + ")")
+        check(rail._typing.length === 0 && toolCard() && toolCard().opacity === 1, "once the reply has typed out, the tool card should be shown (typing=" + rail._typing.length + ")")
         before = rail.probeCardCreates
         event(transcript(true))
       } else if (p === 16) {

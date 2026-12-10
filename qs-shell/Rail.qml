@@ -2910,9 +2910,12 @@ Item {
   // matched by a cheap signature, and only the row that actually changed is written, so
   // the delegates persist and their bindings just update in place.
   ListModel { id: feedModel; dynamicRoles: true }
-  property int proseTyping: 0
-  property int thinkTyping: 0
-  property int proseActive: 0
+  // Blocks type in feed order: each waits for the blocks above it that are still typing or waiting, nothing else.
+  // Order is card index * 1000, then reply text, reasoning (100+), tool summary (500).
+  property var _typing: []
+  function typingStart(r) { if (_typing.indexOf(r) < 0) _typing = _typing.concat([r]) }
+  function typingEnd(r) { if (_typing.indexOf(r) >= 0) _typing = _typing.filter(x => x !== r) }
+  function typingAbove(order) { return _typing.some(r => r.order < order) }
   property bool _feedReset: false     // session switch → rebuild rather than reconcile
   function _turnSig(t) {
     if (!t) return ""
@@ -3389,7 +3392,7 @@ Item {
       delegate: Item {
         id: turnDel
         width: feedView.width
-        readonly property bool _held: proseHold.running
+        readonly property bool _held: waitsForProse && opacity === 0 && !turnIntro.running
         implicitHeight: _held ? 0 : card.implicitHeight
         clip: _held
         // Streaming content arrived as a hard pop; fade each row in on its own (see the
@@ -3402,15 +3405,13 @@ Item {
         layer.effect: MultiEffect { blurEnabled: true; blurMax: 16; blur: turnDel.introBlur }
         Component.onCompleted: {
           if (rail._feedShown >= 0 || rail._builtKeys[model.k]) { opacity = 1; introBlur = 0; introY = 0 }
-          else if (waitsForProse) proseHold.start()
-          else turnIntro.start()
+          else if (!waitsForProse) turnIntro.start()
           rail.probeCardCreates++
         }
         // A tool card waits for the reply above it to finish typing, so text and tools never animate together.
-        readonly property bool waitsForProse: (rail.proseTyping > 0 || rail.thinkTyping > 0) && !isUser
+        readonly property bool waitsForProse: !isUser && rail.typingAbove(rowIndex * 1000)
           && rail.turnProse(turn.items).length === 0 && rail.turnThinks(turn.items).length === 0
-        onWaitsForProseChanged: if (!waitsForProse && proseHold.running) { proseHold.stop(); turnIntro.start() }
-        Timer { id: proseHold; interval: 1500; onTriggered: turnIntro.start() }
+        onWaitsForProseChanged: if (!waitsForProse && opacity === 0 && !turnIntro.running) turnIntro.start()
         ParallelAnimation {
           id: turnIntro
           NumberAnimation { target: turnDel; property: "opacity"; from: 0; to: 1; duration: 150; easing.type: Easing.InOutQuad }
@@ -3767,6 +3768,7 @@ Item {
               // Keyed on the row's stable identity, not its index: a group you expanded
               // otherwise collapsed (and its neighbour opened) as the window slid.
               property string ekey: "turn-" + (turnDel.turn.key || turnDel.rowIndex)
+              property int rowIndex: turnDel.rowIndex
               readonly property bool defaultReasoning: rail.turnThinks(items).some(rail.claudeThought)
               property bool expanded: rail.groupOpen(ekey, defaultReasoning)
               property color textColor: turnDel.cardBodyColor
@@ -5360,14 +5362,13 @@ Item {
       spacing: 9
       readonly property var compactItems: rail.activityRows(items)
       readonly property var tools: rail.activityEntries(items)
-      // Tool rows wait for this card's reasoning to finish typing; once shown they stay.
-      property int thinksTyping: 0
-      // Reasoning typing in later must not hide a summary already on screen; that read as a blink.
+      // Tools wait for the blocks above them; once shown they stay, so reasoning arriving later can't hide them (a blink).
+      readonly property int order: parent ? parent.rowIndex * 1000 + 500 : 0
       property bool _toolsSeen: false
-      readonly property bool toolsShown: thinksTyping === 0 || _toolsSeen
+      readonly property bool toolsShown: !rail.typingAbove(order) || _toolsSeen
       readonly property bool summaryUp: summary.some(count => count > 0) && toolsShown
-      // Latch a frame later: the reasoning row above counts itself as typing only after it is created.
-      onSummaryUpChanged: if (summaryUp) Qt.callLater(() => { if (summaryUp && thinksTyping === 0) _toolsSeen = true })
+      // Latch a frame later: the reasoning row above joins the queue only after it is created.
+      onSummaryUpChanged: if (summaryUp) Qt.callLater(() => { if (summaryUp && !rail.typingAbove(order)) _toolsSeen = true })
       readonly property bool toolsOpen: rail.groupOpen(ekey + "-tools") || (rail.fileSelectOpen && rail.fileChoiceKey === ekey)
       readonly property var unresolved: rail.unresolvedFailures(tools)
       readonly property var summary: rail.toolSummary(tools)
@@ -5407,7 +5408,7 @@ Item {
           property string gkey: ekey + "-think-" + (entry.mid || index)
           property bool expanded: rail.groupOpen(gkey, rail.claudeThought(entry))
           property color mutedColor: actCol.parent.mutedColor
-          property Item owner: actCol
+          property int queueOrder: actCol.parent.rowIndex * 1000 + 100 + index
         }
       }
       Item {
@@ -5793,18 +5794,12 @@ Item {
           full: String((typeof expanded !== "undefined" && expanded && entry.full) ? entry.full : (entry.text || ""))
           live: entry.liveThink === true
           arrivedAt: Number(entry.arrivedAt || 0)
-          hold: rail.proseActive > 0
-          property bool counted: false
-          readonly property Item card: typeof owner !== "undefined" ? owner : null
-          function track() {
-            if (counted === revealing) return
-            rail.thinkTyping += revealing ? 1 : -1
-            if (card) card.thinksTyping += revealing ? 1 : -1
-            counted = revealing
-          }
-          onRevealingChanged: track()
-          Component.onCompleted: track()
-          Component.onDestruction: if (counted) { rail.thinkTyping--; if (card) card.thinksTyping-- }
+          id: thinkReveal
+          readonly property int order: typeof queueOrder !== "undefined" ? queueOrder : 0
+          hold: rail.typingAbove(order)
+          onRevealingChanged: revealing ? rail.typingStart(thinkReveal) : rail.typingEnd(thinkReveal)
+          Component.onCompleted: if (revealing) rail.typingStart(thinkReveal)
+          Component.onDestruction: rail.typingEnd(thinkReveal)
         }
         text: reveal.text
         color: mutedColor
@@ -6079,14 +6074,12 @@ Item {
       spacing: rail.bodyLeading
       readonly property StreamReveal reveal: StreamReveal {
         full: String(entry.text || ""); live: entry.liveText === true; arrivedAt: Number(entry.arrivedAt || 0)
-        hold: rail.thinkTyping > 0; markdown: true
-        property bool counted: false
-        function track() { if (counted !== revealing) { rail.proseTyping += revealing ? 1 : -1; counted = revealing } }
-        onRevealingChanged: track()
-        Component.onCompleted: track()
-        property bool activeCounted: false
-        onActiveChanged: if (activeCounted !== active) { rail.proseActive += active ? 1 : -1; activeCounted = active }
-        Component.onDestruction: { if (counted) rail.proseTyping--; if (activeCounted) rail.proseActive-- }
+        id: proseReveal
+        readonly property int order: rowIndex * 1000 + entryIndex
+        hold: rail.typingAbove(order); markdown: true
+        onRevealingChanged: revealing ? rail.typingStart(proseReveal) : rail.typingEnd(proseReveal)
+        Component.onCompleted: if (revealing) rail.typingStart(proseReveal)
+        Component.onDestruction: rail.typingEnd(proseReveal)
       }
       readonly property var parts: rail.proseParts(reveal.text)
       Repeater {

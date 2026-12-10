@@ -57,9 +57,11 @@ ShellRoot {
     return out
   }
   property var lastLen: ({})
+  property var starts: []
+  property var started: []
   function reveals(item, out, think) {
     if (!item) return out
-    if (item.reveal !== undefined && item.reveal && (think ? item.reveal.counted !== undefined && item.parts === undefined : item.parts !== undefined)) out.push(item.reveal)
+    if (item.reveal !== undefined && item.reveal && (think ? item.reveal.order !== undefined && item.parts === undefined : item.parts !== undefined)) out.push(item)
     for (var c of item.children || []) reveals(c, out, think)
     return out
   }
@@ -67,7 +69,11 @@ ShellRoot {
   Timer {
     interval: 16; repeat: true; running: test.phase >= 4 && test.phase < 40
     onTriggered: {
-      var prose = test.reveals(rail, [], false), thinks = test.reveals(rail, [], true)
+      var proseItems = test.reveals(rail, [], false), thinkItems = test.reveals(rail, [], true)
+      var prose = proseItems.map(i => i.reveal), thinks = thinkItems.map(i => i.reveal)
+      for (var it of proseItems.concat(thinkItems)) if (it.reveal.text.length > 0 && test.started.indexOf(it.reveal) < 0 && it.reveal.typingOn) {
+        test.started.push(it.reveal); test.starts.push({ name: (proseItems.indexOf(it) >= 0 ? "reply" : "reasoning"), y: it.mapToItem(test.find(rail, i => i.objectName === "feedView").contentItem, 0, 0).y })
+      }
       if (prose.some(test.typing) && thinks.some(test.typing)) test.overlap++
       if (!test.detailsSeen && test.details(rail, []).length) { test.detailsSeen = true; test.detailsEarly = thinks.some(test.typing) }
       var lens = {}
@@ -111,6 +117,8 @@ ShellRoot {
         check(shrank === 0, "a reply already on screen was blanked and retyped (" + shrank + " frames)")
         check(detailsSeen, "setup: the Work details row never appeared")
         check(!detailsEarly, "the tool rows appeared while the reasoning above them was still typing")
+        var ys = test.starts.map(s => s.y)
+        check(ys.length >= 4 && ys.every((y, i) => i === 0 || y >= ys[i - 1]), "blocks did not start typing top to bottom: " + test.starts.map(s => s.name + "@" + Math.round(s.y)).join(" | "))
         check(overlap === 0, "reasoning and the reply typed at the same time (" + overlap + " frames)")
         console.log("PASS: across a whole turn, reasoning and the reply never type at the same time, and tools wait for the reasoning")
         Qt.quit()
